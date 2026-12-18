@@ -9,24 +9,17 @@ import {
   ShieldCheck,
   Maximize,
   Minimize,
-  ChevronDown,
   Settings2,
-  RotateCcw,
-  LockKeyhole,
-  ArrowRight,
   PanelTop,
   Radio,
-  Layers3,
-  Clock3,
   Check,
   FileText,
-  TriangleAlert,
 } from 'lucide-react'
 import { api, photo, crop } from './media.mjs'
 import { Board, Report } from './dashboard'
-import { Btn, Modal, Select, useLocal, icons, Picture } from './ui'
+import { Btn, Modal, Select, useLocal, Picture } from './ui'
 import { stamp, pad, names, places } from './records.mjs'
-import { teaching, route, Stepper, TourTools, Guide } from './tour'
+import { route, Stepper, TourTools, Guide } from './tour'
 import { prepareBoard } from './lesson.mjs'
 import { usePanelEdge } from './edge.mjs'
 import './style.css'
@@ -54,11 +47,57 @@ function Clock() {
   )
 }
 function here() {
-  if (!teaching && location.hash === '#replay') return 'replay'
-  if (teaching && location.hash === '#report') return 10
-  const n = Number(location.hash.slice(1))
-  if (teaching && n === 10) return 0
-  return Number.isInteger(n) && n >= 0 && n <= 10 ? n : 0
+  const url = new URL(location.href)
+  const hash = url.hash.slice(1)
+  // Normalize old bookmarks only. No workspace features depend on query parameters.
+  const m =
+    hash === 'replay' || /^materials-(0[1-9]|10)$/.test(hash)
+      ? hash
+      : hash === 'report'
+        ? 10
+        : /^0?[1-9]$/.test(hash)
+          ? Number(hash)
+          : 0
+  url.searchParams.delete('teach')
+  url.searchParams.delete('order')
+  url.hash = route(m)
+  if (url.href !== location.href) history.replaceState(history.state, '', url)
+  return m
+}
+// Optional local submission notes are not bundled with the public application.
+// Mount them inside this shell without navigating away or losing the active batch.
+function Materials({ available }) {
+  const host = useRef()
+  const [failed, fail] = useState(false)
+  useEffect(() => {
+    if (!available) return
+    let active = true,
+      release
+    const title = document.title
+    const modulePath = '/guide.js'
+    import(modulePath)
+      .then((addon) => {
+        if (active) release = addon.mount(host.current)
+      })
+      .catch(() => {
+        if (active) fail(true)
+      })
+    return () => {
+      active = false
+      if (release) queueMicrotask(release)
+      document.title = title
+    }
+  }, [available])
+  if (failed || available === false)
+    return (
+      <div className="empty">
+        本机未安装提交材料。
+        <a className="link" href="#01">
+          进入图片分析
+        </a>
+      </div>
+    )
+  return <div className="material-host" ref={host} />
 }
 function Validation({ close }) {
   const [d, load] = useState(null),
@@ -163,7 +202,7 @@ function Validation({ close }) {
 function App() {
   usePanelEdge()
   const [m, setM] = useState(here),
-    [demo, setDemo] = useLocal(teaching ? 'class-space' : 'v2-space', teaching),
+    [demo, setDemo] = useLocal('v2-space', false),
     [lessonStatus, showLesson] = useState(''),
     [live, setLive] = useState({}),
     [data, set] = useState({ rows: [] }),
@@ -173,6 +212,10 @@ function App() {
     [toast, notify] = useState(''),
     [full, fill] = useState(false)
   const replay = m === 'replay'
+  const materials = typeof m === 'string' && !replay
+  const topic = materials ? Number(m.slice(-2)) : replay ? 10 : m || 10
+  // Keep just the most recent upload in this tab; never persist unsubmitted images.
+  const lastBatch = useRef(null)
   const seq = useRef(0),
     toastId = useRef()
   function tell(msg) {
@@ -206,7 +249,7 @@ function App() {
     }
   }, [demo, replay])
   useEffect(() => {
-    if (!teaching || !demo || m !== 0 || !live.ready) return
+    if (!demo || m !== 0 || !live.ready) return
     let active = true
     prepareBoard(
       (module, i, n) => showLesson('本机分析 #' + pad(module) + ' · ' + i + ' / ' + n),
@@ -221,7 +264,7 @@ function App() {
       .catch((e) => {
         if (active) {
           showLesson('')
-          tell('课堂样本未完成：' + e.message)
+          tell('合成样本未完成：' + e.message)
         }
       })
     return () => {
@@ -233,7 +276,7 @@ function App() {
     const hash = () => {
         notify('')
         // A link from the guide can reuse the same platform tab.
-        if (teaching) open((prev) => (prev?.busy ? prev : null))
+        open((prev) => (prev?.busy ? prev : null))
         setM(here())
         setDetail(false)
       },
@@ -245,6 +288,11 @@ function App() {
       document.removeEventListener('fullscreenchange', fs)
     }
   }, [])
+  function switchSpace(ai) {
+    setDemo(ai)
+    setSelection('')
+    setDetail(false)
+  }
   function nav(n, show = false) {
     if (n !== m) {
       clearTimeout(toastId.current)
@@ -302,38 +350,34 @@ function App() {
     m,
     tell,
     nav,
-    teaching,
+    lastBatch,
     native: data.native,
     detector: data.detector,
     submit: (o) => open({ type: 'submit', module: m, ...o }),
   }
   return (
-    <div className={teaching ? 'app classroom' : 'app'}>
+    <div className="app">
       <header>
         <button className="brand" onClick={() => nav(0)}>
           <img src="/wave.svg" alt="" />
           江岸智巡
         </button>
-        {teaching ? (
-          <Stepper m={m} nav={nav} blocked={!!modal} />
-        ) : (
-          <nav>
-            {routes.map(([n, label, I]) => (
-              <button
-                key={n}
-                className={
-                  m === n || (n === 0 && replay) || (n === 1 && [2, 3, 4, 5, 6, 8].includes(m))
-                    ? 'selected'
-                    : ''
-                }
-                onClick={() => nav(n)}
-              >
-                <I size={17} />
-                <span>{label}</span>
-              </button>
-            ))}
-          </nav>
-        )}
+        <nav>
+          {routes.map(([n, label, I]) => (
+            <button
+              key={n}
+              className={
+                m === n || (n === 0 && replay) || (n === 1 && [2, 3, 4, 5, 6, 8].includes(m))
+                  ? 'selected'
+                  : ''
+              }
+              onClick={() => nav(n)}
+            >
+              <I size={17} />
+              <span>{label}</span>
+            </button>
+          ))}
+        </nav>
         <div className="topright">
           <button className="local" onClick={() => open({ type: 'settings' })}>
             <ShieldCheck size={16} />
@@ -351,109 +395,100 @@ function App() {
           )}
         </div>
       </header>
-      <main>
-        <div className="pagebar">
-          <div>
-            <h1 key={m}>
-              {teaching && <small className="chapter">#{pad(m || 10)}</small>}
-              {replay
-                ? '图片实测回放'
-                : m === 0
-                  ? '统一预警与人工复核'
-                  : m === 10
-                    ? '值班日报'
-                    : m === 7
-                      ? '跨点位图片轨迹溯源'
-                      : m === 9
-                        ? '一句话查图'
-                        : '图片分析工作台'}
-            </h1>
+      {materials ? (
+        <Materials available={data.kit ?? (data.space !== undefined ? false : undefined)} />
+      ) : (
+        <main>
+          <div className="pagebar">
+            <div>
+              <h1 key={m}>
+                {!replay && m !== 10 && <small className="chapter">#{pad(m || 10)}</small>}
+                {replay
+                  ? '图片实测回放'
+                  : m === 0
+                    ? '统一预警与人工复核'
+                    : m === 10
+                      ? '值班日报'
+                      : m === 7
+                        ? '跨点位图片轨迹溯源'
+                        : m === 9
+                          ? '一句话查图'
+                          : '图片分析工作台'}
+              </h1>
+              {replay ? (
+                <Btn className="replay-exit" onClick={() => nav(0)}>
+                  返回复核看板
+                </Btn>
+              ) : [0, 10].includes(m) ? (
+                <Select
+                  aria-label="数据空间"
+                  value={demo ? 1 : 0}
+                  onChange={(e) => switchSpace(e.target.value === '1')}
+                  options={[
+                    [1, 'AI 合成实测'],
+                    [0, '本地记录'],
+                  ]}
+                />
+              ) : (
+                <span className="status">
+                  {live.ready && live.connected
+                    ? 'RT-DETR · CLIP'
+                    : live.connected
+                      ? '本机引擎预热中'
+                      : '连接中'}
+                </span>
+              )}
+              {m === 0 && (
+                <Btn icon={Radio} className="replay-entry" onClick={() => nav('replay')}>
+                  动态回放
+                </Btn>
+              )}
+            </div>
+            <div className="pageactions">
+              {data.kit && !replay && (
+                <a className="link materials" href={'#materials-' + pad(topic)}>
+                  <PanelTop size={15} />
+                  赛题材料
+                </a>
+              )}
+              {(m === 0 || replay) && (
+                <button className="link" onClick={() => open({ type: 'validation' })}>
+                  <FileText size={15} />
+                  实测报告
+                </button>
+              )}
+              {!replay && <TourTools m={m} nav={nav} guide={() => open({ type: 'guide' })} />}
+              <Clock />
+            </div>
+          </div>
+          {!replay && <Stepper m={m} nav={nav} blocked={!!modal} />}
+          <Suspense fallback={<div className="empty">正在载入本地模块…</div>}>
             {replay ? (
-              <Btn className="replay-exit" onClick={() => nav(0)}>
-                返回复核看板
-              </Btn>
-            ) : [0, 10].includes(m) ? (
-              <Select
-                aria-label="数据空间"
-                value={demo ? 1 : 0}
-                onChange={(e) => {
-                  setDemo(e.target.value === '1')
-                  setSelection('')
-                  setDetail(false)
-                }}
-                options={[
-                  [1, 'AI 合成实测'],
-                  [0, '本地记录'],
-                ]}
+              <Replay blocked={!!modal} tell={tell} />
+            ) : m === 0 ? (
+              <Board
+                key={String(demo)}
+                showSamples={!demo ? () => switchSpace(true) : null}
+                {...{ live, rows, update, openTool: nav, selection, setSelection, detail, setDetail }}
               />
+            ) : m === 10 ? (
+              <Report
+                key={String(demo)}
+                rows={rows}
+                demo={demo}
+                select={(r) => {
+                  setSelection(r.id)
+                  nav(0, true)
+                }}
+              />
+            ) : [7, 9].includes(m) ? (
+              <Archive key={m} {...workProps} />
             ) : (
-              <span className="status">
-                {live.ready && live.connected
-                  ? 'RT-DETR · CLIP'
-                  : live.connected
-                    ? '本机引擎预热中'
-                    : '连接中'}
-              </span>
+              <Analyze key={m} {...workProps} />
             )}
-            {m === 0 && !teaching && (
-              <Btn icon={Radio} className="replay-entry" onClick={() => nav('replay')}>
-                动态回放
-              </Btn>
-            )}
-          </div>
-          <div className="pageactions">
-            {teaching ? (
-              <TourTools m={m} nav={nav} guide={() => open({ type: 'guide' })} />
-            ) : (
-              <>
-                {m === 0 && (
-                  <a className="link" href={data.kit ? '/guide#01' : '?teach=1&order=asc#01'}>
-                    <PanelTop size={15} />
-                    {data.kit ? '演示导航' : '顺序讲解'}
-                  </a>
-                )}
-                {(m === 0 || replay) && (
-                  <button className="link" onClick={() => open({ type: 'validation' })}>
-                    <FileText size={15} />
-                    实测报告
-                  </button>
-                )}
-                {m === 0 && (
-                  <button className="link" onClick={() => nav(1)}>
-                    <Layers3 size={15} />
-                    分析模块 · 09 <ArrowRight size={15} />
-                  </button>
-                )}
-                <Clock />
-              </>
-            )}
-          </div>
-        </div>
-        <Suspense fallback={<div className="empty">正在载入本地模块…</div>}>
-          {replay ? (
-            <Replay blocked={!!modal} tell={tell} />
-          ) : m === 0 ? (
-            <Board
-              key={String(demo)}
-              {...{ live, rows, update, openTool: nav, selection, setSelection, detail, setDetail }}
-            />
-          ) : m === 10 ? (
-            <Report
-              key={String(demo)}
-              rows={rows}
-              demo={demo}
-              select={(r) => {
-                setSelection(r.id)
-                nav(0, true)
-              }}
-            />
-          ) : [7, 9].includes(m) ? (
-            <Archive key={m} {...workProps} />
-          ) : (
-            <Analyze key={m} {...workProps} />
-          )}
-        </Suspense>
-      </main>
+          </Suspense>
+        </main>
+      )}
       <footer>
         <span>
           <ShieldCheck size={14} />
@@ -462,9 +497,7 @@ function App() {
         <span>
           {replay
             ? '独立图片实测回放 · 点位为示意 · 不生成警情或日报'
-            : teaching
-              ? '课堂分镜 · AI 合成图与设定时标 · 本机实算，非验收成绩'
-              : '仅处理图片　·　不识别人脸　·　不自动处置'}
+            : '仅处理图片　·　不识别人脸　·　不自动处置'}
         </span>
         <span>
           <i className={'live' + (live.connected ? '' : ' offline')} />
@@ -476,7 +509,7 @@ function App() {
         </span>
       </footer>
       {modal?.type === 'validation' && <Validation close={() => open(null)} />}
-      {teaching && lessonStatus && (
+      {lessonStatus && (
         <div role="status" className="lesson-progress">
           {lessonStatus}
         </div>
@@ -490,9 +523,9 @@ function App() {
               className="link"
               target="_blank"
               rel="noopener"
-              href={'/admin.html#' + pad(typeof m === 'number' && m > 0 ? m : 10)}
+              href={'/admin.html?space=' + (demo ? 1 : 0) + '#' + pad(topic)}
             >
-              运行管理后台 · 教学库审计
+              运行管理后台 · 复核记录审计
             </a>
             <Btn icon={FileText} onClick={() => open({ type: 'validation' })}>
               查看公开样本实测报告
@@ -504,8 +537,8 @@ function App() {
               {live.ready ? '预热完成' : '待推理'}
             </p>
             <p>
-              常规页点击实测后推理；逐题讲解页自动分析合成素材，#08
-              仍需手动启用。合成图不计入验收。导入图片只交给本机回环服务分析。提交复核后，截图与记录保存在本机数据库；检索图库仅在本浏览器保存。请勿导入真实监控图片。
+              所有赛题共用本工作台，内置合成分镜与导入图片均在本机分析，#08
+              仍需手动启用。合成图不计入验收，合成记录与本地记录分开统计。导入图片只交给本机回环服务分析。提交复核后，截图与记录保存在本机数据库；检索图库仅在本浏览器保存。请勿导入真实监控图片。
             </p>
             <p>街区地图为合成示意，不提供地理定位。时间与密度指标需要连续图片和区域标定。</p>
           </div>

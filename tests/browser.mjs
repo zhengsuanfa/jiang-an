@@ -11,10 +11,10 @@ const ok = (s) => {
 }
 await local(async (p, ctx) => {
   const go = async (n) => {
-    await p.goto(base + '/#' + n)
+    await p.goto(base + '/#' + (n === 10 ? 'report' : n))
     await p.waitForFunction(
       (n) =>
-        location.hash === '#' + n &&
+        location.hash === '#' + (n === 0 ? '0' : n === 10 ? 'report' : '0' + n) &&
         (n === 0
           ? document.querySelector('.board')
           : n === 10
@@ -30,12 +30,12 @@ await local(async (p, ctx) => {
   const peer = await ctx.newPage()
   await peer.goto(base)
   assert.equal(await p.locator('.event').count(), 0)
-  await btn(p,'实测报告').click()
+  await btn(p, '实测报告').click()
   await p.locator('.measure').first().waitFor()
-  assert.equal(await p.locator('.measure').count(),4)
+  assert.equal(await p.locator('.measure').count(), 4)
   await p.getByText(/原集旧版 ·/).click()
-  await p.locator('.measure').getByText('5 / 10',{exact:true}).waitFor()
-  await btn(p,'关闭').click()
+  await p.locator('.measure').getByText('5 / 10', { exact: true }).waitFor()
+  await btn(p, '关闭').click()
   ok('加载真实验收文件、切换基准批次')
   await p.locator('.model canvas').waitFor()
   await btn(p, '平面').click()
@@ -44,8 +44,9 @@ await local(async (p, ctx) => {
   await p.locator('.model>canvas').waitFor()
   ok('空库、Three.js 和平面图切换')
   await go(1)
+  await p.locator('.sequence button').first().waitFor()
   await btn(p, '全图统计').click()
-  assert.ok(await btn(p, '提交人工复核').isDisabled())
+  assert.equal(await p.locator('.predsteps b').count(), 5)
   await analyze(p, file('crowd'))
   const n = await p.locator('.output strong').first().innerText()
   assert.ok(parseInt(n) > 0)
@@ -144,7 +145,8 @@ await local(async (p, ctx) => {
   await go(3)
   await analyze(p, [file('crowd'), file('crowd')])
   await p.getByText(/重复图片不能/).waitFor()
-  assert.equal(await p.locator('.sequence').count(), 0)
+  assert.match(await p.locator('.viewtools').innerText(), /AI 分镜/)
+  assert.equal(await p.locator('.sequence button').count(), 4)
   ok('08 刷新关闭、重复帧不累计')
   await go(9)
   await loadArchive(p, [file('crowd'), file('car')], 2, '15:00:00')

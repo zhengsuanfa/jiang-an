@@ -24,20 +24,19 @@ import {
   RotateCcw,
   ShieldCheck,
 } from 'lucide-react'
-import { Btn, Modal, Picture, Caption, FileBtn, icons, useLocal, Select } from './ui'
-import { demoConfig, lesson, analyzeLesson, clock, focusFrame, attachments } from './lesson.mjs'
-import { names, places, pad, stamp } from './records.mjs'
-import { loadFile, photo, crop, infer, download, jpeg, render } from './media.mjs'
+import { Btn, Modal, Picture, Caption, FileBtn, useLocal, Select } from './ui'
 import {
-  normalConfig,
-  reportFrame,
-  validPoly,
-  mergePeople,
-  foot,
-  timeOf,
-  inWindow,
-  inside,
-} from './logic.mjs'
+  demoConfig,
+  lesson,
+  analyzeLesson,
+  analyzeImage,
+  clock,
+  focusFrame,
+  attachments,
+} from './lesson.mjs'
+import { places, pad, stamp } from './records.mjs'
+import { loadFile, photo, crop, download, jpeg, render } from './media.mjs'
+import { normalConfig, reportFrame, validPoly, foot, timeOf, inWindow, inside } from './logic.mjs'
 const titles = [
   '',
   '大客流风险识别与预警',
@@ -58,7 +57,12 @@ const polys = {
   queue: '排队区',
   show: '表演区',
 }
-const modes = [1, 2, 3, 4, 5, 6, 8]
+const fullImage = [
+  [0, 0],
+  [1, 0],
+  [1, 1],
+  [0, 1],
+]
 function asTime(n) {
   return new Date(n * 1000).toISOString().slice(11, 19)
 }
@@ -272,15 +276,19 @@ function previousCountSettings() {
     )
       return { ...normalConfig[1], area: prev.area, meters: prev.meters, limits: prev.limits }
   } catch {}
-  return normalConfig[1]
+  return null
 }
-export default function Analyze({ m, tell, nav, submit, native, teaching = false }) {
-  const [stored, store] = useLocal(
-    (teaching ? 'teach-rules-' : 'rules-v5-') + m,
-    teaching ? demoConfig(m) : m === 1 ? previousCountSettings() : normalConfig[m],
-  )
-  const [conf, save] = useState({ ...stored, ...(m === 8 ? { enabled: false } : {}) }),
+export default function Analyze({ m, tell, submit, native, lastBatch }) {
+  const [stored, store] = useLocal('rules-v5-' + m, m === 1 ? previousCountSettings() : null)
+  const cached = m === 8 ? null : lastBatch.current?.m === m ? lastBatch.current : null
+  const [conf, save] = useState(() => ({
+      ...(cached?.conf || stored || demoConfig(m)),
+      ...(m === 8 ? { enabled: false } : {}),
+    })),
     [draft, setDraft] = useState(conf)
+  const [preset, selectPreset] = useState('default')
+  const [synthetic, markSynthetic] = useState(false)
+  const [batch, remember] = useState(cached)
   const [caseKey, setCaseKey] = useState(m)
   const [alt, swap] = useState(false),
     [frames, setFrames] = useState(() => example(m, false)),
@@ -300,19 +308,43 @@ export default function Analyze({ m, tell, nav, submit, native, teaching = false
     [place, rename] = useState(places[m]),
     [preview, setPreview] = useState(null),
     [manual, pick] = useState(false)
-  const runId = useRef(0)
+  const runId = useRef(0),
+    autoLoading = useRef(false)
   const stop = useRef(false),
     demo = mode === 'demo'
   useEffect(() => {
-    document.querySelector('.subnav .selected')?.scrollIntoView({ block: 'nearest', inline: 'center' })
     return () => {
       stop.current = true
       runId.current++
     }
   }, [])
   useEffect(() => {
-    if (teaching && m !== 8) loadClass(m)
+    if (cached) restoreBatch(cached)
+    else if (m !== 8) {
+      autoLoading.current = true
+      loadClass(m).finally(() => {
+        autoLoading.current = false
+      })
+    }
   }, [])
+  useEffect(() => {
+    if (mode !== 'local' || !batch || prog || m === 8) return
+    lastBatch.current = { ...batch, conf, idx }
+  }, [mode, batch, conf, idx, prog])
+  function restoreBatch(b) {
+    play(false)
+    setFrames(b.frames)
+    setIdx(b.idx)
+    modeSet('local')
+    rename(b.place)
+    save(b.conf)
+    setDraft(b.conf)
+    setCaseKey(m)
+    pen('')
+    point([])
+    pick(false)
+    setRaw(false)
+  }
   async function loadClass(key, options = conf, refresh = false) {
     const job = ++runId.current
     const ok = () => runId.current === job && !stop.current
@@ -332,8 +364,10 @@ export default function Analyze({ m, tell, nav, submit, native, teaching = false
       const data =
         m === 8
           ? await analyzeLesson(key, step, canRun, timeOf(stamp().slice(11)))
-          : await lesson(key, step, refresh)
+          : await lesson(key, step, refresh, ok)
       if (!ok() || (m === 8 && !canRun())) return
+      save(options)
+      setDraft(options)
       setFrames(data)
       setIdx(focusFrame(m, data, options))
       modeSet('lesson')
@@ -399,6 +433,7 @@ export default function Analyze({ m, tell, nav, submit, native, teaching = false
         let off = { ...conf, enabled: false }
         save(off)
         setDraft(off)
+        reset()
         tell('允许时段结束，提示已关闭')
       }
       prev = now
@@ -449,8 +484,8 @@ export default function Analyze({ m, tell, nav, submit, native, teaching = false
   const regions = Object.keys(polys).filter((k) => k in conf)
   const disabled = result.block || effective || !!draw || !!prog || playing
   const img = f.image
-  const dim = false
   function reset(other = false) {
+    if (m === 8) remember(null)
     play(false)
     setCaseKey(m)
     const data = example(m, other)
@@ -465,13 +500,13 @@ export default function Analyze({ m, tell, nav, submit, native, teaching = false
     pick(false)
   }
   function restorePreset() {
-    if (!confirm('恢复本题的教学区域、阈值与时段？不会更改已提交的复核记录。')) return
-    const c = demoConfig(m)
+    if (!confirm('恢复本题默认区域、阈值与时段？不会更改已提交的复核记录。')) return
+    const c = mode === 'local' ? defaults() : demoConfig(m)
     if (m === 8) reset()
     save(c)
     setDraft(c)
     store(c)
-    tell('已恢复本题课堂预设')
+    tell('已恢复本题预设')
   }
   function saveSettings(e) {
     e.preventDefault()
@@ -499,7 +534,7 @@ export default function Analyze({ m, tell, nav, submit, native, teaching = false
       play(false)
       reset()
     }
-    if (m === 8 && teaching && draft.enabled && !conf.enabled && demo) loadClass(8, draft)
+    if (m === 8 && draft.enabled && !conf.enabled && demo) loadClass(8, draft)
     save(draft)
     store(m === 8 ? { ...draft, enabled: false } : draft)
     tell('设置已应用，本机已保存')
@@ -537,102 +572,115 @@ export default function Analyze({ m, tell, nav, submit, native, teaching = false
     setRaw(false)
     tell('区域已保存')
   }
+  function defaults() {
+    return m === 1 ? { ...normalConfig[1], area: fullImage } : normalConfig[m]
+  }
   function choose(files) {
     if (files.length > 90) return tell('每批最多 90 张')
     play(false)
     files.sort((a, b) => a.name.localeCompare(b.name, 'zh', { numeric: true }))
-    setNextPlace(place)
-    filesSet(files)
-  }
-  async function run(e) {
-    e.preventDefault()
-    if (timeOf(start) + (pending.length - 1) * interval >= 86400) return tell('请分日导入图片')
-    const items = pending
-    filesSet(null)
-    stop.current = false
-    let data = []
-    const seen = new Set()
-    let first = -1
-    try {
-      for (const [i, file] of items.entries()) {
-        progress('本机分析 ' + (i + 1) + ' / ' + items.length)
-        const image = await loadFile(file)
-        const hash = Array.from(
-          new Uint8Array(
-            await crypto.subtle.digest(
-              'SHA-256',
-              image.getContext('2d').getImageData(0, 0, image.width, image.height).data,
-            ),
-          ),
-        ).join('-')
-        if (seen.has(hash)) throw Error('重复图片不能作为持续时长证据，已在第 ' + (i + 1) + ' 张停止')
-        if (i && items.length > 1 && Math.abs(image.width / image.height - data[0].aspect) > 0.025)
-          throw Error('画幅不一致，不能作为同机位序列')
-        seen.add(hash)
-        if (stop.current) return
-        if (
-          m === 8 &&
-          (!conf.enabled ||
-            !inWindow(stamp().slice(11, 16), conf.start, conf.end) ||
-            !inWindow(asTime(timeOf(start) + i * interval).slice(0, 5), conf.start, conf.end))
-        )
-          throw Error('超出允许时段')
-        const r = await infer(image, m)
-        if (stop.current) return
-        const boxes = mergePeople(r),
-          at = timeOf(start) + i * interval
-        data.push({
-          ...r,
-          image,
-          boxes,
-          points: boxes.map(foot),
-          at,
-          time: asTime(at),
-          aspect: image.width / image.height,
-        })
-        if (!i) {
-          setCaseKey(m)
-          rename(nextPlace)
-          modeSet('local')
-          pick(false)
-          pen('')
-          point([])
-          setRaw(false)
-        }
-        setFrames([...data])
-        setIdx(i)
-        const result = reportFrame(m, data, conf, i)
-        if (first < 0 && result.flag) {
-          first = i
-          tell(asTime(at) + ' · ' + result.title + '，请人工复核')
-        }
-      }
-      if (first >= 0 && [2, 3, 4, 5, 8].includes(m)) setIdx(first)
-    } catch (e) {
-      tell('导入失败：' + e.message)
-    } finally {
+    if (autoLoading.current) {
+      autoLoading.current = false
+      runId.current++
       progress('')
     }
+    setNextPlace(mode === 'local' ? place : '未标注点位')
+    setStart('')
+    step(1)
+    selectPreset(mode === 'local' || ![1, 2, 5].includes(m) ? 'current' : 'default')
+    markSynthetic(false)
+    filesSet(files)
   }
-  async function retest() {
+  function run(e) {
+    e.preventDefault()
+    if (start && timeOf(start) + (pending.length - 1) * interval >= 86400) return tell('请分日导入图片')
+    const options =
+      preset === 'current'
+        ? conf
+        : preset === 'saved'
+          ? stored
+          : preset === 'sample'
+            ? demoConfig(m)
+            : defaults()
+    filesSet(null)
+    analyzeBatch({ files: pending, place: nextPlace, start, interval, synthetic }, options)
+  }
+  async function analyzeBatch(input, options, previousIndex) {
+    const { files, place, start, interval } = input
+    const job = ++runId.current
+    stop.current = false
+    play(false)
+    const ok = () => !stop.current && job === runId.current
+    const data = [],
+      seen = new Set()
+    // Commit the entire batch together. A canceled or invalid upload must never
+    // leave a partial sequence that can be mistaken for a successful import.
     try {
-      stop.current = false
-      progress('重新检测本张合成图片')
-      const image = crop(await photo(img)),
-        r = await infer(image, m)
-      if (stop.current) return
-      const boxes = mergePeople(r)
-      setFrames([
-        {
-          ...r,
-          image,
-          boxes,
-          points: boxes.map(foot),
-          at: 0,
-          time: stamp().slice(11),
-          aspect: image.width / image.height,
-        },
-      ])
+      for (const [i, file] of files.entries()) {
+        const count =
+          m === 1 && i > 0
+            ? ' · 上一张区域 ' + data[i - 1].points.filter((p) => inside(p, options.area)).length + ' 人'
+            : ''
+        progress('本机分析 ' + (i + 1) + ' / ' + files.length + count)
+        const image = await loadFile(file)
+        if (!ok()) return
+        if (files.length > 1) {
+          const hash = Array.from(
+            new Uint8Array(
+              await crypto.subtle.digest(
+                'SHA-256',
+                image.getContext('2d').getImageData(0, 0, image.width, image.height).data,
+              ),
+            ),
+          ).join('-')
+          if (seen.has(hash)) throw Error('重复图片不能作为持续时长证据，已在第 ' + (i + 1) + ' 张停止')
+          if (i && Math.abs(image.width / image.height - data[0].aspect) > 0.025)
+            throw Error('画幅不一致，不能作为同机位序列')
+          seen.add(hash)
+        }
+        if (!ok()) return
+        const at = start ? timeOf(start) + i * interval : null
+        if (
+          m === 8 &&
+          (!options.enabled ||
+            !inWindow(stamp().slice(11, 16), options.start, options.end) ||
+            !inWindow(asTime(at).slice(0, 5), options.start, options.end))
+        )
+          throw Error('超出允许时段')
+        data.push(await analyzeImage(image, m, at))
+        if (!ok()) return
+      }
+      const selected = previousIndex ?? (data.length === 1 ? 0 : focusFrame(m, data, options))
+      const b = { m, input, place, conf: options, frames: data, idx: selected }
+      remember(b)
+      restoreBatch(b)
+      const r = reportFrame(m, data, options, selected)
+      if (r.flag) tell(data[selected].time + ' · ' + r.title + '，请人工复核')
+    } catch (e) {
+      if (ok()) tell('导入失败，保留原图：' + e.message)
+    } finally {
+      if (job === runId.current) progress('')
+    }
+  }
+  async function retest(other = false) {
+    const job = ++runId.current
+    stop.current = false
+    play(false)
+    try {
+      progress('检测本张合成图片')
+      const image = crop(await photo(example(m, other)[0].image))
+      if (stop.current || job !== runId.current) return
+      const frame = await analyzeImage(image, m, timeOf(stamp().slice(11)))
+      if (stop.current || job !== runId.current) return
+      if (m === 1 && mode !== 'measured') {
+        const options = stored || { ...defaults(), limits: conf.limits }
+        save(options)
+        setDraft(options)
+      }
+      swap(other)
+      setCaseKey(m)
+      rename(places[m])
+      setFrames([frame])
       setIdx(0)
       modeSet('measured')
       setRaw(false)
@@ -640,10 +688,20 @@ export default function Analyze({ m, tell, nav, submit, native, teaching = false
       point([])
       pick(false)
     } catch (e) {
-      tell(e.message)
+      if (!stop.current && job === runId.current) tell(e.message)
     } finally {
-      progress('')
+      if (job === runId.current) progress('')
     }
+  }
+  function changeSource(key) {
+    if (key === 'local') return restoreBatch(m === 8 ? batch : lastBatch.current)
+    if (key === 'single' || key === 'alt') return retest(key === 'alt')
+    loadClass(m, m === 8 ? conf : demoConfig(m))
+  }
+  function rerun() {
+    if (mode === 'local') return analyzeBatch(batch.input, conf, idx)
+    if (mode === 'lesson') return loadClass(caseKey, conf, true)
+    retest(alt)
   }
   async function capture(send) {
     const image = render(await photo(img), send ? { ...result.obs, showHeat: m === 1 && heat } : obs)
@@ -655,16 +713,17 @@ export default function Analyze({ m, tell, nav, submit, native, teaching = false
         pic: image,
         place,
         supporting,
-        capture: f.independent ? null : f.time,
+        capture: f.independent || f.at === null ? null : f.time,
         series: result.values,
-        demo: mode !== 'local',
+        demo: mode !== 'local' || batch.input.synthetic,
         info: result.title + ' · ' + result.detail,
         detail:
           (mode === 'lesson'
-            ? 'AI 合成分镜 · 教学设定时间'
+            ? 'AI 合成分镜 · 示例设定时间'
             : mode === 'measured'
               ? 'AI 合成图 · 本机推理时间'
-              : '本地图片 · 人工录入采集时间') +
+              : (batch.input.synthetic ? '导入合成图片' : '本地图片') +
+                (f.at === null ? '' : ' · 人工录时')) +
           ' · ' +
           (f.independent ? '独立样本 ' + (idx + 1) : f.time) +
           ' · ' +
@@ -685,23 +744,38 @@ export default function Analyze({ m, tell, nav, submit, native, teaching = false
   }
   return (
     <div className="work">
-      <div className="subnav">
-        {modes.map((n) => {
-          const I = icons[n]
-          return (
-            <button className={m === n ? 'selected' : ''} key={n} onClick={() => nav(n)}>
-              <I size={16} />
-              {pad(n)} {names[n]}
-            </button>
-          )
-        })}
-      </div>
       <div className="workspace">
         <section className="pane viewer">
           <Caption
             extra={
               <div className="tools">
-                {teaching && [3, 4, 6, 8].includes(m) && !effective && (
+                {!effective && (
+                  <Select
+                    aria-label="分析素材"
+                    disabled={!!prog}
+                    value={
+                      mode === 'local'
+                        ? 'local'
+                        : mode === 'lesson'
+                          ? String(caseKey)
+                          : alt
+                            ? 'alt'
+                            : 'single'
+                    }
+                    onChange={(e) => changeSource(e.target.value)}
+                    options={[
+                      ...(batch ? [['local', '本机导入 · ' + batch.frames.length + ' 张']] : []),
+                      [String(m), m === 6 ? '物品组图' : '连续分镜'],
+                      ...(String(caseKey).startsWith('control')
+                        ? [[String(caseKey), '正常对照组']]
+                        : []),
+                      ...(caseKey === 'parcel' ? [['parcel', '包裹示例']] : []),
+                      ['single', m === 1 ? '密集街区 · 单图' : '单图示例'],
+                      ...([6, 8].includes(m) ? [['alt', m === 6 ? '雨伞示例' : '包裹单图']] : []),
+                    ]}
+                  />
+                )}
+                {[3, 4, 6, 8].includes(m) && !effective && (
                   <Btn
                     onClick={() => loadClass(String(caseKey).startsWith('control') ? m : 'control-' + m)}
                     disabled={!!prog}
@@ -709,35 +783,27 @@ export default function Analyze({ m, tell, nav, submit, native, teaching = false
                     {String(caseKey).startsWith('control') ? '回到分镜' : '正常对照'}
                   </Btn>
                 )}
-                {teaching && m === 8 && (
+                {m === 8 && (
                   <Btn onClick={temporary} className="primary">
                     {conf.enabled ? '关闭提示' : '手动开启 15 分钟'}
                   </Btn>
                 )}
-                {teaching && m === 8 && !effective && (
+                {m === 8 && !effective && (
                   <Btn disabled={!!prog} onClick={() => loadClass(caseKey === 'parcel' ? 8 : 'parcel')}>
                     {caseKey === 'parcel' ? '持续遮挡' : '大件包裹'}
                   </Btn>
                 )}
-                {teaching && m !== 8 && (
-                  <Btn disabled={!!prog} icon={ScanLine} onClick={() => loadClass(m, conf, true)}>
-                    {mode === 'lesson' ? '重新推理' : '分析分镜'}
+                {!effective && (
+                  <Btn disabled={!!prog || !native} icon={ScanLine} onClick={rerun}>
+                    {mode === 'local' ? '重算本批' : mode === 'lesson' ? '重新推理' : '实测本图'}
                   </Btn>
                 )}
-                {(demo || (m === 1 && mode === 'measured')) && native && !effective && !teaching && (
-                  <Btn icon={ScanLine} onClick={retest} disabled={!!prog}>
-                    {demo ? '实测本图' : '重新检测'}
-                  </Btn>
-                )}
-                {!teaching && (
-                  <Btn
-                    disabled={!!prog}
-                    title="恢复示例"
-                    icon={RotateCcw}
-                    onClick={() => reset(false)}
-                  />
-                )}
-                <FileBtn disabled={!native || !!prog || effective} multiple onFiles={choose}>
+                <FileBtn
+                  className="primary"
+                  disabled={!native || (!!prog && !autoLoading.current) || effective}
+                  multiple
+                  onFiles={choose}
+                >
                   导入图片
                 </FileBtn>
               </div>
@@ -760,7 +826,7 @@ export default function Analyze({ m, tell, nav, submit, native, teaching = false
                       : 'AI 分镜 · 设定时标 · '
                     : mode === 'measured'
                       ? 'AI 合成 · 实测 '
-                      : '本机推理 ') +
+                      : (batch.input.synthetic ? '导入合成图 · ' : '本机图片 · ') + '实测 ') +
                   f.elapsed +
                   ' ms · 总计 ' +
                   f.total +
@@ -771,7 +837,7 @@ export default function Analyze({ m, tell, nav, submit, native, teaching = false
             <Picture
               src={img}
               fit="contain"
-              overlay={dim && !draw ? undefined : obs}
+              overlay={obs}
               alt={titles[m]}
               zoom={!draw}
               onPoint={
@@ -836,12 +902,7 @@ export default function Analyze({ m, tell, nav, submit, native, teaching = false
                     onClick={() => {
                       const next = {
                         ...conf,
-                        area: [
-                          [0, 0],
-                          [1, 0],
-                          [1, 1],
-                          [0, 1],
-                        ],
+                        area: fullImage,
                       }
                       save(next)
                       store(next)
@@ -889,11 +950,6 @@ export default function Analyze({ m, tell, nav, submit, native, teaching = false
                     }}
                   >
                     检测框
-                  </Btn>
-                )}
-                {[6, 8].includes(m) && !teaching && demo && (
-                  <Btn onClick={() => reset(!alt)}>
-                    {m === 6 ? (alt ? '道具示例' : '雨伞对照') : alt ? '面具示例' : '大件包裹'}
                   </Btn>
                 )}
                 {m === 6 && (
@@ -992,6 +1048,7 @@ export default function Analyze({ m, tell, nav, submit, native, teaching = false
             )}
             <p className="hint">
               {m === 1 && showBoxes && !raw && '青框计入区域，橙框仅计入全图。'}
+              {m === 1 && mode === 'local' && '密度按设置的面积计算，换图请重新标定。'}
               {result.hint}
             </p>
             {m === 1 && conf.gate?.length === 2 && (
@@ -1010,7 +1067,8 @@ export default function Analyze({ m, tell, nav, submit, native, teaching = false
               <form onSubmit={saveSettings}>
                 <div className="line">
                   <h3>规则设置</h3>
-                  {teaching && JSON.stringify(draft) !== JSON.stringify(demoConfig(m)) && (
+                  {JSON.stringify(draft) !==
+                    JSON.stringify(mode === 'local' ? defaults() : demoConfig(m)) && (
                     <button
                       type="button"
                       className="link"
@@ -1060,21 +1118,52 @@ export default function Analyze({ m, tell, nav, submit, native, teaching = false
               />
             </label>
             <label>
-              首张采集时间
+              首张采集时间{pending.length === 1 && m === 1 && '（未知可空）'}
               <input
                 type="time"
                 step="1"
                 value={start}
                 onChange={(e) => setStart(e.target.value)}
-                required
+                required={m !== 1 || pending.length > 1}
               />
             </label>
             {pending.length > 1 && (
               <Num name="采集间隔 (秒)" min={1} max={3600} value={interval} set={step} />
             )}
+            {[1, 2, 5].includes(m) && (
+              <label>
+                分析规则
+                <Select
+                  aria-label="导入分析规则"
+                  value={preset}
+                  onChange={(e) => selectPreset(e.target.value)}
+                  options={[
+                    ['default', m === 1 ? '全图统计 · 默认阈值' : '默认区域与阈值'],
+                    ['current', '沿用当前区域与阈值'],
+                    ...(stored ? [['saved', '本机上次保存的规则']] : []),
+                    ['sample', '内置分镜预设'],
+                  ]}
+                />
+              </label>
+            )}
+            {m === 1 && (
+              <p>
+                单图可看人数和热力图，密度需标定面积。进出至少 2 张，十分钟预测至少 3 张且跨度 ≥30
+                秒。请按实际采集间隔填写。
+              </p>
+            )}
             <label className="agree">
-              <input type="checkbox" required />
+              <input type="checkbox" name="consent" required />
               已确认时间和点位，素材获授权且非真实监控。
+            </label>
+            <label className="agree">
+              <input
+                type="checkbox"
+                name="synthetic"
+                checked={synthetic}
+                onChange={(e) => markSynthetic(e.target.checked)}
+              />
+              本批是合成图片，送核时归入 AI 合成实测
             </label>
             <Btn className="primary" disabled={!interval || !nextPlace.trim()}>
               在本机分析

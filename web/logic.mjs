@@ -87,7 +87,8 @@ export const vehicles = (r) => r.objects.filter(kind)
 export const level = (d, limits) => limits.filter((t) => d >= t).length
 export const inWindow = (now, a, b) => (a <= b ? now >= a && now < b : now >= a || now < b)
 export function timeOf(t) {
-  return t.split(':').reduce((n, v) => n * 60 + Number(v), 0)
+  const [hours, minutes, seconds = 0] = t.split(':').map(Number)
+  return hours * 3600 + minutes * 60 + seconds
 }
 export function duration(frames, test) {
   const end = frames.at(-1)

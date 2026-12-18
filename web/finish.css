@@ -486,7 +486,7 @@
     font-size: 0.82rem;
   }
   @media (max-width: 760px) {
-    .classroom .viewer .caption h3 {
+    .viewer .caption h3 {
       display: flex;
     }
     .stop[data-below='true'] {

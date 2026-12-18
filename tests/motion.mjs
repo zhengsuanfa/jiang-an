@@ -48,17 +48,17 @@ await local(async (p) => {
   assert.equal(await p.evaluate(() => document.getAnimations().length), 0)
   pass('减少动态效果：回放不自启，关闭边缘高光与页面动画')
   await btn(p, '实测报告').click()
-  const tab = p.getByRole('button', { name: /密集版回归/ })
+  const tab = p.getByRole('button', { name: /密集版回归|提交版复测/ })
   await tab.waitFor()
   {
     const first = await p.locator('.measure strong').first().innerText()
     assert.match(first, /^[\d.]+%$/)
     await p.screenshot({ path: out + '/实测报告.jpg', quality: 90 })
-    pass('实测面板优先展示密集版回归数据：' + first)
+    pass('实测面板展示本版本复测数据：' + first)
   }
   await btn(p, '关闭').click()
   await btn(p, '返回复核看板').click()
-  await btn(p, '分析模块 · 09').click()
+  await btn(p, '图片分析').click()
   await p.locator('.stage .picture').waitFor()
   for (const width of [1440, 1280, 1024, 768, 390, 320]) {
     await p.setViewportSize({ width, height: width > 1100 ? 900 : 844 })

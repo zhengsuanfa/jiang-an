@@ -1,16 +1,12 @@
 import { useEffect, useRef } from 'react'
-import { ArrowRight, ChevronLeft, ListChecks, BookText, LayoutDashboard, RotateCcw } from 'lucide-react'
+import { ArrowRight, ChevronLeft, ListChecks } from 'lucide-react'
 import { Modal, Btn } from './ui'
 import { pad, names } from './records.mjs'
 import { checklist } from './checklist.mjs'
-export const teaching = new URLSearchParams(location.search).get('teach') === '1'
-export const toModule = (n) => (n === 10 ? 0 : n)
-export const question = (m) => (m === 0 ? 10 : m)
-export const route = (m) => (teaching ? (m === 10 ? 'report' : pad(question(m))) : m)
-const forward = new URLSearchParams(location.search).get('order') === 'asc'
-const step = forward ? 1 : -1
-const order = Array.from({ length: 10 }, (_, i) => (forward ? i + 1 : 10 - i))
-const direction = forward ? '顺序' : '倒序'
+const toModule = (n) => (n === 10 ? 0 : n)
+const question = (m) => (m === 0 ? 10 : m)
+export const route = (m) => (typeof m === 'string' ? m : m === 10 ? 'report' : m === 0 ? '0' : pad(m))
+const order = Array.from({ length: 10 }, (_, i) => i + 1)
 const titles = [...names, '综合看板']
 const hints = [
   '',
@@ -30,6 +26,8 @@ export function Stepper({ m, nav, blocked }) {
     current = useRef()
   useEffect(() => {
     current.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [q])
+  useEffect(() => {
     function key(e) {
       if (
         e.metaKey ||
@@ -42,7 +40,7 @@ export function Stepper({ m, nav, blocked }) {
         e.target.closest('input,textarea,select,[contenteditable]')
       )
         return
-      const n = e.key === 'ArrowRight' ? q + step : e.key === 'ArrowLeft' ? q - step : 0
+      const n = e.key === 'ArrowRight' ? q + 1 : e.key === 'ArrowLeft' ? q - 1 : 0
       if (n > 0 && n <= 10) {
         e.preventDefault()
         nav(toModule(n))
@@ -52,48 +50,43 @@ export function Stepper({ m, nav, blocked }) {
     return () => window.removeEventListener('keydown', key)
   }, [q, blocked, nav])
   return (
-    <nav className="stepper" aria-label={'按题号' + direction + '演示'}>
+    <div className="subnav stepper" role="navigation" aria-label="全部赛题">
       {order.map((n) => (
         <button
           key={n}
+          className={q === n ? 'selected' : ''}
           title={titles[n]}
           aria-label={'第 ' + pad(n) + ' 题 ' + titles[n]}
           aria-current={q === n ? 'step' : undefined}
           ref={q === n ? current : null}
           onClick={() => nav(toModule(n))}
         >
-          {pad(n)}
-          {q === n && <span>{titles[n]}</span>}
+          <b>{pad(n)}</b> <span>{titles[n]}</span>
         </button>
       ))}
-    </nav>
+    </div>
   )
 }
 export function TourTools({ m, nav, guide }) {
   const q = question(m)
   return (
     <div className="tour-tools">
-      {q === 10 && (
-        <Btn onClick={() => nav(m === 10 ? 0 : 10)} icon={m === 10 ? LayoutDashboard : BookText}>
-          {m === 10 ? '回到看板' : '值班日报'}
-        </Btn>
-      )}
       <Btn icon={ListChecks} onClick={guide} title="31 项功能清单">
         讲解单
       </Btn>
       {q !== order[0] && (
         <Btn
           icon={ChevronLeft}
-          onClick={() => nav(toModule(q - step))}
+          onClick={() => nav(toModule(q - 1))}
           title="上一题"
           aria-label="上一题"
         />
       )}
       <Btn
         className="primary next-step"
-        onClick={() => nav(toModule(q === order.at(-1) ? order[0] : q + step))}
+        onClick={() => nav(toModule(q === order.at(-1) ? order[0] : q + 1))}
       >
-        {q === order.at(-1) ? '回到 #' + pad(order[0]) : '下一题 #' + pad(q + step)}{' '}
+        {q === order.at(-1) ? '回到 #' + pad(order[0]) : '下一题 #' + pad(q + 1)}{' '}
         <ArrowRight size={15} />
       </Btn>
     </div>
@@ -102,11 +95,11 @@ export function TourTools({ m, nav, guide }) {
 export function Guide({ kit, m, nav, close }) {
   const q = question(m)
   return (
-    <Modal big title={direction + '讲解 · 10 题 / 31 项'} close={close}>
+    <Modal big title="操作指南 · 10 题 / 31 项" close={close}>
       <div className="guide-list">
         <p>
           ← 上一题　→
-          下一题。课堂分镜、时间、区域面积和点位为教学设定，检测数据由本机模型计算。功能清单不是准确率报告。
+          下一题。内置分镜、时间、区域面积和点位为合成示例设定，检测数据由本机模型计算。功能清单不是准确率报告。
         </p>
         {order.map((n) => (
           <details key={n} open={q === n}>
@@ -118,16 +111,15 @@ export function Guide({ kit, m, nav, close }) {
             ))}
             <p>{hints[n]}</p>
             <Btn onClick={() => nav(toModule(n))}>
-              演示这题 <ArrowRight size={14} />
+              打开工作台 <ArrowRight size={14} />
             </Btn>
           </details>
         ))}
         {kit && (
           <p>
-            <a href={'/guide#' + pad(q)}>返回本题演示导航与提交材料</a>
+            <a href={'#materials-' + pad(q)}>查看本题要求与提交材料</a>
           </p>
         )}
-        <a href="/">退出逐题讲解，使用常规工作台</a>
       </div>
     </Modal>
   )

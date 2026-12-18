@@ -18,6 +18,10 @@ import './admin.css'
 const topics = [...names.slice(1), '统一看板']
 const current = () => (/^#(0[1-9]|10)$/.test(location.hash) ? Number(location.hash.slice(1)) : 10)
 function Admin() {
+  const [space, setSpace] = useState(() =>
+    new URLSearchParams(location.search).get('space') === '1' ? 1 : 0,
+  )
+  const source = space ? 'AI 合成实测' : '本地记录'
   const [n, choose] = useState(current),
     [data, set] = useState(null),
     [status, live] = useState({}),
@@ -46,7 +50,7 @@ function Admin() {
   }, [])
   useEffect(() => {
     const cancel = new AbortController()
-    fetch('/api/events?demo=1', { signal: cancel.signal })
+    fetch('/api/events?demo=' + space, { signal: cancel.signal })
       .then((r) => {
         if (!r.ok) throw Error()
         return r.json()
@@ -61,7 +65,7 @@ function Admin() {
         if (!cancel.signal.aborted) warn('读取复核库失败，请刷新')
       })
     return () => cancel.abort()
-  }, [version])
+  }, [version, space])
   const all = data?.rows || [],
     rows = all.filter((r) => n === 10 || r.m === n),
     visible = rows.filter((r) => statusFilter < 0 || r.s === statusFilter)
@@ -79,7 +83,7 @@ function Admin() {
           <ShieldCheck />
           {!status.online ? '服务连接中' : online ? '本机引擎就绪' : '预热中'}
         </small>
-        <a href={'/?teach=1&order=asc#' + pad(n)}>
+        <a href={'/#' + (n === 10 ? '0' : pad(n))}>
           打开工作台
           <ArrowUpRight />
         </a>
@@ -93,7 +97,24 @@ function Admin() {
                 /　#{pad(n)}　{topics[n - 1]}
               </span>
             </h1>
-            <p>AI 合成教学库 · 仅显示已送核记录 · 不含正式库数据</p>
+            <p>
+              <select
+                aria-label="审计来源"
+                value={space}
+                onChange={(e) => {
+                  const v = Number(e.target.value)
+                  set(null)
+                  select('')
+                  filter(-1)
+                  setSpace(v)
+                  history.replaceState(null, '', '?space=' + v + location.hash)
+                }}
+              >
+                <option value="0">本地记录</option>
+                <option value="1">AI 合成实测</option>
+              </select>{' '}
+              · 仅显示本来源的送核记录
+            </p>
           </div>
           <button onClick={() => refresh((v) => v + 1)}>
             <RefreshCw />
@@ -109,7 +130,7 @@ function Admin() {
         </nav>
         <section className="stats">
           {[
-            [Database, '本题记录', rows.length, '教学库共 ' + all.length + ' 条'],
+            [Database, '本题记录', rows.length, source + '共 ' + all.length + ' 条'],
             [Layers3, '证据图片', rows.reduce((s, r) => s + 1 + r.evidence.length, 0), '含主图和附图'],
             [
               Activity,
@@ -168,13 +189,13 @@ function Admin() {
                 </button>
               ))}
               {!visible.length && (
-                <p>{error || '当前无送核记录。请在工作台用合成分镜提交人工复核，或切换筛选。'}</p>
+                <p>{error || '当前无送核记录。请在工作台提交人工复核，或切换筛选。'}</p>
               )}
             </div>
             <div className="sources">
               <h2>
                 <Activity />
-                来源分布 · 教学库
+                来源分布 · {source}
               </h2>
               {topics.slice(0, 9).map((t, i) => {
                 const amount = all.filter((r) => r.m === i + 1).length

@@ -462,7 +462,17 @@ function Inspector({ row: r, update, openTool, back }) {
     </section>
   )
 }
-export function Board({ live, rows, update, openTool, selection, setSelection, detail, setDetail }) {
+export function Board({
+  live,
+  rows,
+  update,
+  openTool,
+  selection,
+  setSelection,
+  detail,
+  setDetail,
+  showSamples,
+}) {
   const [source, setSource] = useState('all'),
     [status, setStatus] = useState('all'),
     [reverse, setReverse] = useState(false)
@@ -547,7 +557,11 @@ export function Board({ live, rows, update, openTool, selection, setSelection, d
               </button>
             ))}
             {!shown.length &&
-              (rows.length ? <Empty text="暂无匹配的提示" /> : <Launch open={openTool} />)}
+              (rows.length ? (
+                <Empty text="暂无匹配的提示" />
+              ) : (
+                <Launch open={openTool} showSamples={showSamples} />
+              ))}
           </div>
           <div className="feedfoot">
             共 {shown.length} 条提示 <span>{current ? current.id : '—'}</span>
@@ -623,10 +637,18 @@ export function Board({ live, rows, update, openTool, selection, setSelection, d
     </div>
   )
 }
-function Launch({ open }) {
+function Launch({ open, showSamples }) {
   return (
     <div className="launch">
-      <small>暂无提交 · 选择模块开始分析</small>
+      {showSamples && (
+        <button className="sample-entry" onClick={showSamples}>
+          <Scan size={18} />
+          运行合成样例 <ChevronRight size={14} />
+        </button>
+      )}
+      <small>
+        {showSamples ? '本地记录为空 · 样例不计入本地日报' : '合成实测 · 可从下方模块提交复核'}
+      </small>
       {names.slice(1).map((s, i) => {
         const Icon = icons[i + 1]
         return (

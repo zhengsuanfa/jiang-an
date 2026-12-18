@@ -9,6 +9,7 @@ import {
   level,
   forecast,
   duration,
+  timeOf,
   inWindow,
   normalConfig,
   reportFrame,
@@ -16,6 +17,10 @@ import {
 import { parse, matches } from '../web/search.mjs'
 import { change, counts, csv, dayReport } from '../web/records.mjs'
 import { rescue } from '../native/fuse.mjs'
+test('本机导入：分钟精度采集时间也按时分读取', () => {
+  assert.equal(timeOf('15:02'), 54120)
+  assert.equal(timeOf('15:02:09'), 54129)
+})
 test('密集客流：已有三个行人时仍补检，重复框只保留一个，保留相邻行人', () => {
   const box = (x, score = 0.8) => ({ rect: [x, 0.4, 0.03, 0.09], score, label: 'person' })
   const primary = [box(0.1), box(0.2), box(0.3)]

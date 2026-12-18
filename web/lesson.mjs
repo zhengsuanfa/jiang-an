@@ -31,6 +31,21 @@ export async function cell(name, i) {
     (h - 6) / source.height,
   ])
 }
+// One inference path for imported photos, individual samples and example sequences.
+export async function analyzeImage(image, m, at, independent = false) {
+  const result = await infer(image, m)
+  const boxes = mergePeople(result)
+  return {
+    ...result,
+    image,
+    boxes,
+    points: boxes.map(foot),
+    independent,
+    aspect: image.width / image.height,
+    at,
+    time: at === null ? '采集时间未知' : clock(at),
+  }
+}
 export async function analyzeLesson(
   key,
   onStep = () => {},
@@ -44,26 +59,16 @@ export async function analyzeLesson(
     if (!canContinue()) throw Error('当前任务已停止')
     onStep(i + 1, order.length)
     const image = await cell(source, n)
-    const r = await infer(image, m)
-    const boxes = mergePeople(r)
-    const at = start + i * seconds
-    frames.push({
-      ...r,
-      independent: seconds === 0,
-      image,
-      boxes,
-      points: boxes.map(foot),
-      aspect: image.width / image.height,
-      at,
-      time: clock(at),
-    })
+    if (!canContinue()) throw Error('当前任务已停止')
+    frames.push(await analyzeImage(image, m, start + i * seconds, seconds === 0))
   }
   if (!canContinue()) throw Error('当前任务已停止')
   return frames
 }
-export async function indexLesson(step = () => {}) {
+export async function indexLesson(step = () => {}, active = () => true) {
   const rows = []
   for (let i = 0; i < 9; i++) {
+    if (!active()) throw Error('当前任务已停止')
     step(i + 1, 9)
     const image = await photo('archive' + i)
     const r = await infer(image, 9)
@@ -147,16 +152,12 @@ export async function attachments(m, frames, idx, report) {
 }
 // In-memory artifacts are produced by the same models used by the upload path.
 const sessions = new Map()
-export function lesson(key, onStep, refresh = false) {
-  if (refresh) sessions.delete(key)
-  if (!sessions.has(key)) {
-    const job = key === 9 ? indexLesson(onStep) : analyzeLesson(key, onStep)
-    sessions.set(key, job)
-    job.catch(() => {
-      if (sessions.get(key) === job) sessions.delete(key)
-    })
-  }
-  return sessions.get(key)
+export async function lesson(key, onStep, refresh = false, active = () => true) {
+  // A navigation can cancel work. Only share fully processed sequences.
+  if (!refresh && sessions.has(key)) return sessions.get(key)
+  const result = key === 9 ? await indexLesson(onStep, active) : await analyzeLesson(key, onStep, active)
+  if (active()) sessions.set(key, result)
+  return result
 }
 export async function prepareBoard(progress, active) {
   const day = stamp().slice(0, 10)
@@ -165,7 +166,7 @@ export async function prepareBoard(progress, active) {
     if (!active()) return
     const token = day + '-' + m
     if (previous.some((r) => r.lesson === token)) continue
-    const frames = await lesson(m, (i, n) => progress(m, i, n))
+    const frames = await lesson(m, (i, n) => progress(m, i, n), false, active)
     if (!active()) return
     const cfg = demoConfig(m),
       idx = focusFrame(m, frames, cfg),

@@ -2198,6 +2198,15 @@ dialog.big .picture {
   border-top: 1px solid #20384a;
   text-align: left;
 }
+.launch .sample-entry {
+  background: #103247;
+  color: var(--glow);
+  padding: 0 12px;
+  min-height: 38px;
+  border-radius: 7px;
+  border: 1px solid #24647a;
+  margin-bottom: 10px;
+}
 .launch button:hover {
   background: linear-gradient(90deg, #00cfdf17, transparent);
   color: #54ffea;
@@ -2336,42 +2345,54 @@ dialog.big .picture {
   width: 70px;
   text-align: right;
 }
-/* Teacher view: leave the data canvas in place while switching tasks. */
-.classroom header {
-  gap: 2.3vw;
-}
-.stepper {
+.material-host {
+  min-height: 0;
   flex: 1;
-  gap: 6px;
-  justify-content: center;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  scroll-padding-top: 105px;
+  color-scheme: light;
+}
+@media (max-width: 980px) {
+  .app:has(.material-host) {
+    height: 100dvh;
+    min-height: 0;
+  }
+  .material-host {
+    scroll-padding-top: 130px;
+  }
+}
+/* One task strip for the board, analysis tools, search and reporting. */
+.stepper {
   min-width: 0;
-  align-items: center;
+  height: clamp(38px, 5vh, 48px);
+  margin-bottom: var(--space);
+  scrollbar-width: thin;
 }
 .stepper button {
-  color: #91b1cd;
-  height: 36px;
-  padding: 0 11px;
-  gap: 8px;
-  border: 1px solid #20384f;
-  background: #0d2033;
-  border-radius: 7px;
-  font:
-    600 14px ui-monospace,
-    monospace;
+  gap: 7px;
+  padding: 0 clamp(8px, 0.7vw, 16px);
   white-space: nowrap;
 }
-.stepper button[aria-current] {
-  background: linear-gradient(100deg, #15eee72b, #1399e41c);
-  color: #6ffaf0;
-  border-color: #2cabb0;
-  box-shadow: inset 0 0 18px #29ece712;
+.stepper button b {
+  font:
+    600 0.95em ui-monospace,
+    monospace;
+  color: #77a1c1;
 }
-.stepper button span {
-  color: #def8ff;
-  font: 550 13px system-ui;
+.stepper .selected b {
+  color: var(--glow);
 }
-.classroom .subnav {
-  display: none;
+.viewer .caption {
+  flex-wrap: wrap;
+  padding-block: 6px;
+}
+.viewer .caption .select select {
+  font-size: 0.9rem;
+  color: var(--glow);
+}
+.viewer .tools {
+  gap: 6px;
 }
 .tour-tools,
 .frame-label,
@@ -2392,12 +2413,6 @@ dialog.big .picture {
     650 17px ui-monospace,
     monospace;
   color: var(--glow);
-}
-.classroom .pagebar .select select {
-  font-size: 13px;
-}
-.classroom h1 {
-  font-size: 1.26rem;
 }
 .lesson-progress {
   position: fixed;
@@ -2423,11 +2438,11 @@ dialog.big .picture {
   animation: spin 0.85s linear infinite;
   margin-right: 10px;
 }
-.classroom .bar {
+.bar {
   flex-wrap: wrap;
   gap: 6px;
 }
-.classroom .bar .btn {
+.bar .btn {
   padding-inline: 10px;
 }
 .guide-list {
@@ -2515,108 +2530,102 @@ dialog.big .picture {
   font-size: 12px;
 }
 @media (max-height: 790px) and (min-width: 981px) {
-  .classroom .chart {
+  .chart {
     height: 82px;
   }
-  .classroom .bar,
-  .classroom .viewtools {
+  .bar,
+  .viewtools {
     padding-block: 6px;
   }
-  .classroom .btn {
+  .viewer .btn {
     min-height: 29px;
   }
-}
-@media (max-width: 1140px) {
-  .stepper button {
-    padding: 0 7px;
-  }
-  .stepper button span {
-    display: none;
-  }
-  .classroom .topright .local {
-    font-size: 0;
-  }
-}
-@media (max-width: 850px) {
-  .classroom .pagebar {
-    flex-wrap: wrap;
-    padding: 10px 0;
-    gap: 8px;
-  }
-  .classroom .pagebar .status {
-    display: none;
-  }
-  .classroom .pageactions {
-    display: flex;
-  }
   .stepper {
-    gap: 3px;
+    height: 38px;
+    margin-bottom: 8px;
+  }
+}
+@media (max-width: 1320px) {
+  .clock {
+    display: none;
+  }
+  .pagebar > div {
+    gap: 9px;
+  }
+  .pageactions .link {
+    padding-right: 4px;
   }
   .stepper button {
-    padding: 0 5px;
+    font-size: 0.89rem;
+    gap: 4px;
+  }
+  .viewer .caption .tools .btn {
+    padding-inline: 8px;
+  }
+}
+@media (max-width: 1050px) {
+  .pagebar {
+    flex-wrap: wrap;
+    padding-block: 8px;
+  }
+  .pagebar .pageactions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .pageactions .link {
+    display: inline-flex;
+  }
+  .pagebar .status {
+    display: none;
+  }
+  .stepper button {
+    padding-inline: 12px;
   }
 }
 @media (max-width: 760px) {
-  .classroom .pagebar > div {
-    display: flex !important;
+  .pagebar > div {
     gap: 7px;
   }
-  .classroom header {
-    justify-content: space-between;
-  }
-  .classroom .topright .local {
-    font-size: 12px;
-  }
-  .classroom .tour-tools {
-    gap: 6px;
-  }
-  .tour-tools .btn {
-    font-size: 12px;
-    padding: 0 8px;
-  }
-  .stepper {
-    gap: 2px;
-    padding: 0 5px env(safe-area-inset-bottom);
-  }
-  .stepper button {
-    font-size: 12px;
-    min-width: 0;
-    padding: 0;
-    height: 38px;
-  }
-  .classroom .pagebar h1 {
+  .pagebar h1 {
     font-size: 1.03rem;
   }
-  .classroom .pagebar .select select {
+  .pagebar .select select {
     font-size: 12px;
   }
-  .classroom .chapter {
+  .chapter {
     font-size: 14px;
     margin-right: 5px;
   }
-  .classroom .viewer .caption,
-  .classroom .matches .caption {
+  .viewer .caption,
+  .matches .caption {
     flex-wrap: wrap;
     height: auto;
     gap: 8px;
     padding: 10px;
   }
-  .classroom .viewer .caption h3 {
-    display: block;
+  .tour-tools {
+    gap: 5px;
   }
-  .classroom .viewer .tools {
-    flex-wrap: wrap;
-  }
-  .classroom .viewer .btn {
+  .tour-tools .btn,
+  .viewer .btn {
     padding-inline: 7px;
     font-size: 12px;
   }
-  .classroom .lesson-progress {
+  .pagebar .link {
+    font-size: 12px;
+    gap: 4px;
+  }
+  .lesson-progress {
     bottom: 68px;
     white-space: nowrap;
   }
 }
-
+@media print {
+  .stepper {
+    display: none;
+  }
+}
 .btn.replay-entry,
 .btn.replay-exit {
   background: #103345;

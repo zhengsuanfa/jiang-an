@@ -125,37 +125,57 @@ function RouteMap({ results, highlight, choose, playing }) {
     </div>
   )
 }
-export default function Archive({ m, submit, tell, native, teaching = false }) {
+export default function Archive({ m, submit, tell, native }) {
   const trace = m === 7
   const [rows, setRows] = useState([]),
     [sheet, setSheet] = useState([]),
-    [showAI, useSheet] = useState(teaching),
+    [showAI, useSheet] = useState(null),
     [playing, play] = useState(false),
     [busy, setBusy] = useState(''),
     [pending, waiting] = useState(null)
   const [cam, filter] = useState(0),
     [start, from] = useState('00:00'),
     [end, to] = useState('23:59')
-  const [query, type] = useState(teaching ? '下午3点后穿红外套、背黑色双肩包的人' : ''),
+  const [query, type] = useState(''),
     [term, search] = useState(query)
   const [ref, setRef] = useState(null),
     [focus, choose] = useState(''),
     [checked, check] = useState([]),
-    [limit, threshold] = useState(teaching ? 65 : 51)
+    [limit, threshold] = useState(51)
   const [time, setTime] = useState(''),
     [step, setStep] = useState(1),
     [where, setWhere] = useState(1),
     [tags, tag] = useState('')
   const [roi, mark] = useState([]),
     [drawing, draw] = useState(false)
-  const [typeRef, setType] = useState(teaching ? '人员外观' : '物品')
+  const [typeRef, setType] = useState('物品')
+  function switchLibrary(ai) {
+    const text = ai && !trace ? '下午3点后穿红外套、背黑色双肩包的人' : ''
+    useSheet(ai)
+    threshold(ai ? 65 : 51)
+    setType(ai ? '人员外观' : '物品')
+    setRef(ai && trace ? sheet[8] : null)
+    draw(false)
+    mark([])
+    type(text)
+    search(text)
+    from('00:00')
+    to('23:59')
+    filter(0)
+    reset()
+  }
   useEffect(() => {
     if (!showAI || sheet.length) return
     let active = true
     setBusy('本机建立索引…')
-    lesson(9, (i, n) => {
-      if (active) setBusy('本机建索引 ' + i + ' / ' + n)
-    })
+    lesson(
+      9,
+      (i, n) => {
+        if (active) setBusy('本机建索引 ' + i + ' / ' + n)
+      },
+      false,
+      () => active,
+    )
       .then((a) => {
         if (!active) return
         setSheet(a)
@@ -175,9 +195,17 @@ export default function Archive({ m, submit, tell, native, teaching = false }) {
     let live = true
     gallery('all')
       .then((a) => {
-        if (live) setRows(a)
+        if (live) {
+          setRows(a)
+          switchLibrary(!a.length)
+        }
       })
-      .catch((e) => tell(e.message))
+      .catch((e) => {
+        if (live) {
+          switchLibrary(true)
+          tell(e.message)
+        }
+      })
     return () => {
       live = false
     }
@@ -213,6 +241,7 @@ export default function Archive({ m, submit, tell, native, teaching = false }) {
   }
   async function persist(e) {
     e.preventDefault()
+    const synthetic = e.currentTarget.elements.synthetic.checked
     const arr = pending
     waiting(null)
     try {
@@ -226,6 +255,7 @@ export default function Archive({ m, submit, tell, native, teaching = false }) {
           r = await infer(img, 9)
         batch.push({
           id: crypto.randomUUID(),
+          demo: synthetic,
           pic: img.toDataURL('image/jpeg', 0.9),
           tags,
           ...indexImage(img, r, tags),
@@ -235,14 +265,15 @@ export default function Archive({ m, submit, tell, native, teaching = false }) {
       }
       const data = await gallery('add', batch)
       setRows(data)
-      useSheet(false)
-      if (ref?.demo) setRef(null)
-      type('')
-      search('')
-      from('00:00')
-      to('23:59')
-      filter(0)
-      reset()
+      if (showAI) switchLibrary(false)
+      else {
+        type('')
+        search('')
+        from('00:00')
+        to('23:59')
+        filter(0)
+        reset()
+      }
       tell('已添加至本地图库')
     } catch (e) {
       tell(e.message)
@@ -274,7 +305,7 @@ export default function Archive({ m, submit, tell, native, teaching = false }) {
     if (a - x < 0.02 || b - y < 0.02) return tell('请从左上到右下选择')
     const img = crop(await photo(ref.pic), [x, y, a - x, b - y])
     try {
-      setRef({ pic: img, ...indexImage(img, await infer(img, 7)) })
+      setRef({ demo: ref.demo, id: ref.id, pic: img, ...indexImage(img, await infer(img, 7)) })
     } catch (e) {
       return tell(e.message)
     }
@@ -290,7 +321,11 @@ export default function Archive({ m, submit, tell, native, teaching = false }) {
       place: cameras[current.cam - 1],
       info: trace ? '外观候选 · ' + results.length + ' 张' : '查图候选 · ' + term,
       detail:
-        (current.demo ? 'AI 合成图库 · 设定时标' : '本机图库 · 人工录时') +
+        (showAI
+          ? 'AI 合成图库 · 设定时标'
+          : current.demo
+            ? '本机导入合成图 · 人工录时'
+            : '本机图库 · 人工录时') +
         ' · ' +
         current.time +
         ' · 仅为外观候选，不确认身份',
@@ -301,31 +336,22 @@ export default function Archive({ m, submit, tell, native, teaching = false }) {
     <div className="archive">
       <section className="pane searchbar">
         <div className="tools">
-          {teaching ? (
-            <Select
-              aria-label="图库来源"
-              disabled={!!busy}
-              options={[
-                ['class', 'AI 分镜 · 设定时标'],
-                ['mine', '本机图库'],
-              ]}
-              value={showAI ? 'class' : 'mine'}
-              onChange={(e) => {
-                const v = e.target.value === 'class'
-                useSheet(v)
-                setRef(v && trace ? sheet[typeRef === '物品' ? 0 : 8] : null)
-                reset()
-              }}
-            />
-          ) : (
-            <strong>本机图库</strong>
-          )}
+          <Select
+            aria-label="图库来源"
+            disabled={!!busy || showAI === null}
+            options={[
+              ['class', 'AI 分镜 · 设定时标'],
+              ['mine', '本机图库'],
+            ]}
+            value={showAI ? 'class' : 'mine'}
+            onChange={(e) => switchLibrary(e.target.value === 'class')}
+          />
           <span className="mutetext">
             {pool.length} 张 · 已导入 {new Set(pool.map((r) => r.cam)).size} / 4 个点位
           </span>
           <span className="grow" />
           {!showAI && <Btn icon={Trash2} title="清空本机图库" disabled={!!busy} onClick={clear} />}
-          <FileBtn multiple onFiles={load} disabled={!!busy || !native}>
+          <FileBtn multiple onFiles={load} disabled={!!busy || showAI === null || !native}>
             {busy || '导入图库'}
           </FileBtn>
         </div>
@@ -376,22 +402,18 @@ export default function Archive({ m, submit, tell, native, teaching = false }) {
               >
                 重置
               </Btn>
-              {showAI ? (
-                ['黄色拉杆箱', '下午3点后穿红外套、背黑色双肩包的人'].map((s, i) => (
-                  <Btn
-                    key={s}
-                    onClick={() => {
-                      type(s)
-                      search(s)
-                      reset()
-                    }}
-                  >
-                    {i ? '红外套＋黑背包' : s}
-                  </Btn>
-                ))
-              ) : (
-                <small>按时间、颜色、物品与人工标签匹配，不识别身份</small>
-              )}
+              {['黄色拉杆箱', '下午3点后穿红外套、背黑色双肩包的人'].map((s, i) => (
+                <Btn
+                  key={s}
+                  onClick={() => {
+                    type(s)
+                    search(s)
+                    reset()
+                  }}
+                >
+                  {i ? '红外套＋黑背包' : s}
+                </Btn>
+              ))}
             </div>
           </>
         )}
@@ -541,6 +563,7 @@ export default function Archive({ m, submit, tell, native, teaching = false }) {
                 }}
               >
                 <span>
+                  {r.demo && !showAI ? '合成 · ' : ''}
                   {pad(r.cam)} · {cameras[r.cam - 1]}
                 </span>
                 <time>{r.time}</time>
@@ -604,6 +627,10 @@ export default function Archive({ m, submit, tell, native, teaching = false }) {
             <label className="agree">
               <input type="checkbox" required />
               仅使用获授权的非监控素材
+            </label>
+            <label className="agree">
+              <input type="checkbox" name="synthetic" />
+              本批是合成图片，送核时归入 AI 合成实测
             </label>
             <Btn className="primary">保存并建立索引</Btn>
           </form>

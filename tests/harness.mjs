@@ -52,9 +52,11 @@ export async function local(test) {
   }
 }
 export async function analyze(p, file, time = '12:00:00') {
+  await btn(p, '导入图片').waitFor()
+  await p.locator('.loading').waitFor({ state: 'hidden' })
   await p.locator('input[type=file]').first().setInputFiles(file)
   await p.locator('dialog input[type=time]').fill(time)
-  await p.locator('dialog input[type=checkbox]').check()
+  await p.locator('dialog input[name=consent]').check()
   await btn(p, '在本机分析').click()
   await p.locator('.viewtools .aqua').waitFor()
   await p.locator('.loading').waitFor({ state: 'hidden' })
@@ -66,10 +68,13 @@ export async function submit(p) {
   await p.locator('.inspector').waitFor()
 }
 export async function loadArchive(p, files, cam, at) {
+  await p.waitForFunction(
+    () => document.querySelector('.searchbar input[type=file]')?.disabled === false,
+  )
   await p.locator('.searchbar input[type=file]').first().setInputFiles(files)
   await p.locator('dialog select').selectOption(String(cam))
   await p.locator('dialog input[type=time]').fill(at)
-  await p.locator('dialog input[type=checkbox]').check()
+  await p.locator('dialog input[type=checkbox][required]').check()
   await btn(p, '保存并建立索引').click()
   await p.getByText('已添加至本地图库', { exact: true }).waitFor()
   await p.waitForFunction(() => !document.querySelector('.searchbar input[type=file]').disabled)

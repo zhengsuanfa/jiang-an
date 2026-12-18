@@ -44,7 +44,7 @@ await local(async (p) => {
     }
   }
   const next = async (m) => {
-    await p.keyboard.press('ArrowRight')
+    await p.keyboard.press('ArrowLeft')
     await p.waitForFunction((n) => location.hash === '#0' + n, m)
     if ([1, 2, 3, 4, 5, 6].includes(m)) {
       await p.locator('.sequence button').first().waitFor()
@@ -52,7 +52,8 @@ await local(async (p) => {
     }
   }
   try {
-    await p.goto(base + '/?teach=1#10')
+    await p.goto(base + '/#0')
+    await hit('运行合成样例')
     await p.locator('.event').nth(5).waitFor({ timeout: 45000 })
     await p.locator('.lesson-progress').waitFor({ state: 'hidden' })
     await snap(10)
@@ -183,17 +184,17 @@ await local(async (p) => {
     await next(1)
     await snap(1)
     assert.equal(await p.locator('.predsteps b').count(), 5)
-    await p.getByLabel('红色阈值').fill('2.9')
+    await p.getByLabel('红色阈值').fill('2.6')
     await hit('保存设置')
     await expect('红色预警')
     p.once('dialog', (dialog) => dialog.accept())
     await hit('恢复预设')
     await expect('橙色预警')
-    await hit('回到 #10')
+    await hit('综合看板')
     await p.locator('.event').first().waitFor()
     assert.equal((await records()).length, 6)
     for (const m of [9, 8, 7]) {
-      await p.goto(base + '/?teach=1#0' + m)
+      await p.goto(base + '/#0' + m)
       if (m === 8) {
         await hit('手动开启 15 分钟')
         await expect('持续遮挡待复核')
@@ -213,7 +214,7 @@ await local(async (p) => {
     await snap('10-九路复核')
     for (const m of [10, 9, 8, 7, 6, 5, 4, 3, 2, 1]) {
       await p.setViewportSize({ width: 390, height: 844 })
-      await p.goto(base + '/?teach=1#' + pad(m))
+      await p.goto(base + '/#' + (m === 10 ? '0' : pad(m)))
       if (m === 10) {
         if (await p.locator('.board.detailed .back').isVisible())
           await p.locator('.board.detailed .back').click()

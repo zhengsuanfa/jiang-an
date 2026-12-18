@@ -57,17 +57,17 @@ const captions = [
   ],
 ]
 const shots = Array.from({ length: 10 }, (_, i) => {
-  const n = 10 - i,
+  const n = i + 1,
     [title, headline, script] = captions[n]
   const img = readFileSync(root + pad(n) + '.jpg').toString('base64')
-  const a = 'http://127.0.0.1:4618/?teach=1#' + pad(n)
+  const a = 'http://127.0.0.1:4610/#' + (n === 10 ? '0' : pad(n))
   return `<section>
- <header><b>江岸智巡</b><span>静态图片分析　/　倒序演示</span><strong>${pad(i + 1)}　/　10</strong></header>
+ <header><b>江岸智巡</b><span>静态图片分析　/　顺序实测</span><strong>${pad(i + 1)}　/　10</strong></header>
  <h1><em>#${pad(n)}</em>${title}</h1>
  <main><img src="data:image/jpeg;base64,${img}"><aside>
  <h2>${headline}</h2>
  ${checklist[n].map((v) => '<div><i>' + pad(+v.split('.')[0]) + '</i><span>' + v.slice(v.indexOf('.') + 1) + '</span></div>').join('')}
- <p>${script}</p><a href="${a}">打开本机演示　↗</a>
+ <p>${script}</p><a href="${a}">打开本题工作台　↗</a>
  </aside></main>
  <footer><span>AI 合成教学图 · 设定时标 · 本机推理　/　仅演示功能，不计入准确率</span><span>不识别人脸　·　须人工复核</span></footer>
  </section>`
@@ -122,18 +122,17 @@ try {
           v[2] +
           '\n\n' +
           checklist[n].map((x) => '- ' + x).join('\n') +
-          '\n\n[打开此题](http://127.0.0.1:4618/?teach=1#' +
-          pad(n) +
+          '\n\n[打开此题](http://127.0.0.1:4610/#' +
+          (n === 10 ? '0' : pad(n)) +
           ') · [界面实拍](' +
           pad(n) +
           '.jpg)\n'
         : '',
     )
-    .reverse()
     .join('\n')
   writeFileSync(
     root + '讲解顺序.md',
-    '# 江岸智巡 · 10 → 01\n\n先运行项目中的「启动老师演示.command」。右箭头下一题、左箭头上一题；输入框或弹窗中不切换。所有图片为合成教学分镜，本机推理，时间、区域和点位为教学设置。功能演示不是验收成绩。\n\n' +
+    '# 江岸智巡 · 01 → 10\n\n先运行项目中的「启动老师演示.command」。右箭头下一题、左箭头上一题；输入框或弹窗中不切换。所有图片为合成教学分镜，本机推理，时间、区域和点位为教学设置。功能演示不是验收成绩。\n\n' +
       md,
   )
   console.log('10 pages, 31 items; all screenshots loaded; no overflow')
