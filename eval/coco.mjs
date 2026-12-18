@@ -216,7 +216,7 @@ try {
     rank,
     results,
   }
-  writeFileSync('docs/验收/' + v + '-' + split + '.json', JSON.stringify(evidence, null, 1))
+  writeFileSync((process.env.EVAL_DIR || 'docs/验收') + '/' + v + '-' + split + '.json', JSON.stringify(evidence, null, 1))
   console.log(JSON.stringify(totals))
 } finally {
   await browser.close()

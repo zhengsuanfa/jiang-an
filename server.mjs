@@ -1,3 +1,4 @@
+import { replayData, replaySample } from './native/replay.mjs'
 import { fuse, rescue } from './native/fuse.mjs'
 import http from 'node:http'
 import { spawn } from 'node:child_process'
@@ -25,6 +26,9 @@ db.exec(
 const insert = db.prepare('INSERT INTO events VALUES(?,?,?,?)')
 const get = db.prepare('SELECT record FROM events WHERE id=?')
 const native = existsSync('.runtime/vision') && process.platform === 'darwin'
+const yolo = native && existsSync('.runtime/Detector.mlmodelc')
+const kit =
+  existsSync('guide-server.mjs') && existsSync('清单.json') ? await import('./guide-server.mjs') : null
 const workers = new Set()
 function engine(binary) {
   let worker,
@@ -89,18 +93,26 @@ const publish = (changed = false) => {
 setInterval(() => {
   for (const res of streams) res.write(': keepalive\n\n')
 }, 15000).unref()
-async function analyze(raw, mode) {
+async function analyze(raw, mode, tile = false) {
   const start = performance.now()
   if (mode !== '0') {
     stats.busy++
     publish()
   }
   try {
+    const portable = mode === '1' && !yolo
+    if (portable && tile) {
+      const { objects } = await plus(raw, '1')
+      return {
+        objects: objects.filter((x) => x.label === 'person'),
+        elapsed: Math.round(performance.now() - start),
+      }
+    }
     const [a, b] = await Promise.all([
       '01234568'.includes(mode)
         ? vision(raw, mode)
         : { poses: [], labels: {}, reachPairs: 0, objects: [] },
-      plus(raw, mode),
+      plus(raw, portable ? '2' : mode),
     ])
     const extras = a.objects.filter(
       (x) => x.label === 'largeRectangle' || (mode === '6' && x.label === 'knife'),
@@ -123,6 +135,12 @@ async function analyze(raw, mode) {
       people: [],
       objects: [...combined, ...extras],
       concepts: b.concepts,
+      proposals: portable
+        ? {
+            objects: b.objects.filter((x) => x.label === 'person'),
+            other: b.other.filter((x) => x.label === 'person'),
+          }
+        : undefined,
     }
   } catch (e) {
     stats.ready = false
@@ -162,7 +180,8 @@ const server = http.createServer(async (req, res) => {
       path = url.pathname
     // A link from chat is a cross-site navigation, not an API call. Only the
     // top-level app shell may be opened that way, never records or images.
-    const entry = path === '/' || path === '/index.html'
+    const entry =
+      path === '/' || path === '/index.html' || path === '/admin.html' || (kit && path === '/guide')
     const openingPage =
       entry &&
       req.method === 'GET' &&
@@ -175,6 +194,16 @@ const server = http.createServer(async (req, res) => {
       return reply(existsSync(file) ? 200 : 404, '', mime['.html'])
     }
     if (req.method === 'GET') {
+      if (path === '/favicon.ico') return reply(204, '', 'image/x-icon')
+      if (kit && path === '/guide')
+        return reply(200, readFileSync(resolve(dir, 'guide.html')), mime['.html'])
+      if (kit && path.startsWith('/kit/')) return await kit.serve(path, res)
+      if (path === '/api/replay') return reply(200, replayData())
+      const sample = path.match(/^\/api\/replay\/(\d{12})\.jpg$/)
+      if (sample) {
+        const bytes = replaySample(sample[1])
+        return bytes ? reply(200, bytes, 'image/jpeg') : reply(404, { error: '样本不存在或校验失败' })
+      }
       if (path === '/api/validation') {
         const read = (name) => JSON.parse(readFileSync(resolve('docs/验收', name + '.json')))
         const batches = ['v21-holdout', 'v21-test', 'baseline-test']
@@ -202,6 +231,8 @@ const server = http.createServer(async (req, res) => {
         return reply(200, {
           rows,
           native,
+          yolo,
+          kit: !!kit,
           classroom: process.env.CLASSROOM === '1',
           version: 2,
           detector: native && existsSync('.runtime/plus'),
@@ -240,7 +271,7 @@ const server = http.createServer(async (req, res) => {
     if (path === '/api/analyze') {
       const mode = url.searchParams.get('mode')
       if (!/^[0-9]$/.test(mode) || raw[0] !== 255 || raw[1] !== 216) throw Error('仅支持 JPEG 输入')
-      return reply(200, await analyze(raw, mode))
+      return reply(200, await analyze(raw, mode, url.searchParams.get('tile') === '1'))
     }
     const x = JSON.parse(raw)
     if (path === '/api/add') {

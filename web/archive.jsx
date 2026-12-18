@@ -21,7 +21,8 @@ import { loadFile, infer, exportImages, photo, crop, render } from './media.mjs'
 import { lesson } from './lesson.mjs'
 import { pad, stamp } from './records.mjs'
 const cams = cameras.map((n, i) => [i + 1, pad(i + 1) + ' · ' + n])
-function RouteMap({ results, highlight, choose }) {
+const hopMs = 1350
+function RouteMap({ results, highlight, choose, playing }) {
   const [points, save] = useLocal('campos', [
       [13, 57],
       [34, 68],
@@ -32,6 +33,9 @@ function RouteMap({ results, highlight, choose }) {
   const [draft, move] = useState(points)
   const positions = editing ? draft : points
   const path = results.map((r) => positions[r.cam - 1].join(',')).join(' ')
+  const idx = results.indexOf(highlight)
+  const next = results[idx + 1]
+  const moving = playing && !editing && highlight && next && highlight.cam !== next.cam
   return (
     <div className="route-map">
       <Plan />
@@ -45,6 +49,20 @@ function RouteMap({ results, highlight, choose }) {
           vectorEffect="non-scaling-stroke"
         />
       </svg>
+      {moving && (
+        <span
+          className="route-hop"
+          key={highlight.id}
+          aria-hidden="true"
+          style={{
+            left: positions[highlight.cam - 1][0] + '%',
+            top: positions[highlight.cam - 1][1] + '%',
+            '--to-x': positions[next.cam - 1][0] + '%',
+            '--to-y': positions[next.cam - 1][1] + '%',
+            animationDuration: hopMs + 'ms',
+          }}
+        />
+      )}
       <div className="maphead">
         <span>{editing ? '选择点位后单击地图' : '候选轨迹 · 示意图'}</span>
         <div className="tools">
@@ -89,6 +107,7 @@ function RouteMap({ results, highlight, choose }) {
                 ' ' +
                 (!r ? 'muted' : '')
               }
+              data-below={i === 1 && y < 74}
               style={{ left: x + '%', top: y + '%' }}
               key={i}
               onClick={(e) => {
@@ -179,7 +198,7 @@ export default function Archive({ m, submit, tell, native, teaching = false }) {
       const next = results.findIndex((r) => r.id === current?.id) + 1
       if (next >= results.length) play(false)
       else choose(results[next].id)
-    }, 1350)
+    }, hopMs)
     return () => clearTimeout(t)
   }, [playing, current?.id, results.length])
   function reset() {
@@ -436,7 +455,15 @@ export default function Archive({ m, submit, tell, native, teaching = false }) {
             </label>
             <small>{typeRef === '物品' ? '类别、比例、下部色块' : '衣着色块'} · 相似度不等于身份</small>
           </div>
-          <RouteMap results={results} highlight={current} choose={choose} />
+          <RouteMap
+            results={results}
+            highlight={current}
+            playing={playing}
+            choose={(id) => {
+              play(false)
+              choose(id)
+            }}
+          />
         </section>
       )}
       <section className="pane matches">
@@ -484,13 +511,20 @@ export default function Archive({ m, submit, tell, native, teaching = false }) {
           </small>
         </Caption>
         <div className={'gallery ' + (trace ? 'bytime' : '')}>
-          {results.map((r) => (
-            <div className={'result ' + (current?.id === r.id ? 'active' : '')} key={r.id}>
+          {results.map((r, i) => (
+            <div
+              className={'result ' + (current?.id === r.id ? 'active' : '')}
+              key={r.id}
+              style={{ '--delay': Math.min(i, 5) * 35 + 'ms' }}
+            >
               <Picture
                 src={r.pic}
                 zoom
                 alt={cameras[r.cam - 1] + ' · ' + r.time}
-                onPoint={() => choose(r.id)}
+                onPoint={() => {
+                  play(false)
+                  choose(r.id)
+                }}
               />
               <input
                 aria-label={'选择 ' + r.time}
@@ -500,7 +534,12 @@ export default function Archive({ m, submit, tell, native, teaching = false }) {
                   check(e.target.checked ? [...checked, r.id] : checked.filter((id) => id !== r.id))
                 }
               />
-              <button onClick={() => choose(r.id)}>
+              <button
+                onClick={() => {
+                  play(false)
+                  choose(r.id)
+                }}
+              >
                 <span>
                   {pad(r.cam)} · {cameras[r.cam - 1]}
                 </span>

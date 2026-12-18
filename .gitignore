@@ -19,6 +19,10 @@ models/*.part
 .npmrc
 /提交/
 /提交-密集版/
+/演示与提交/
+/guide/
+/启动演示导航.command
+/tests/guide*.mjs
 /docs/运行截图/
 /docs/*.sha256
 /docs/*.txt

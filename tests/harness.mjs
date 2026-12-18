@@ -7,6 +7,7 @@ export const base = 'http://127.0.0.1:' + (process.env.TEST_PORT || 4621)
 export const btn = (p, name) => p.getByRole('button', { name, exact: true })
 export async function local(test) {
   const child = spawn(process.execPath, ['server.mjs'], {
+    cwd: process.env.TEST_APP || process.cwd(),
     env: { ...process.env, PORT: new URL(base).port, TEST_DB: '1' },
     stdio: ['ignore', 'pipe', 'inherit'],
   })
@@ -25,7 +26,7 @@ export async function local(test) {
     })
     const ctx = await b.newContext({
       viewport: { width: 1440, height: 900 },
-      reducedMotion: 'reduce',
+      reducedMotion: process.env.TEST_MOTION === 'on' ? 'no-preference' : 'reduce',
       acceptDownloads: true,
     })
     const errors = []

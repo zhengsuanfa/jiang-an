@@ -3,7 +3,7 @@ import { checklist } from '../web/checklist.mjs'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { pad } from '../web/records.mjs'
-const dest = 'docs/倒序讲解'
+const dest = process.env.TOUR_DIR || 'docs/倒序讲解'
 mkdirSync(dest, { recursive: true })
 const results = {}
 await local(async (p) => {
@@ -15,7 +15,7 @@ await local(async (p) => {
   const expect = async (t) => p.getByText(t, { exact: true }).first().waitFor()
   const hit = async (t) => btn(p, t).first().click()
   const snap = async (n) => {
-    await p.waitForTimeout(360)
+    await p.waitForTimeout(process.env.TEST_MOTION === 'on' ? 670 : 360)
     const name = Number.isInteger(n) ? pad(n) : n
     const stats = await p.locator('.rules h2,.field.output,.predsteps,.reportbody h2').allTextContents()
     const info = {
@@ -56,6 +56,12 @@ await local(async (p) => {
     await p.locator('.event').nth(5).waitFor({ timeout: 45000 })
     await p.locator('.lesson-progress').waitFor({ state: 'hidden' })
     await snap(10)
+    const historyVisible = await p
+      .locator('.history')
+      .evaluate(
+        (el) => el.firstElementChild.getBoundingClientRect().top >= el.getBoundingClientRect().top - 1,
+      )
+    assert.ok(historyVisible, 'first log line clipped')
     assert.equal(checklist.flat().length, 31)
     await hit('讲解单')
     assert.equal(await p.locator('.guide-list details >div').count(), 31)
@@ -117,9 +123,21 @@ await local(async (p) => {
     const times = await p.locator('.result time').allTextContents()
     assert.deepEqual(times, [...times].sort())
     await hit('播放路线')
-    await p.waitForTimeout(1600)
+    if (process.env.TEST_MOTION === 'on') {
+      const hop = p.locator('.route-hop')
+      await hop.waitFor({ timeout: 1100 })
+      const first = await hop.boundingBox()
+      await p.waitForTimeout(260)
+      const second = await hop.boundingBox()
+      assert.ok(first && second && second.x > first.x, 'route cursor did not advance')
+    }
+    await p.waitForFunction(
+      (t) => document.querySelector('.result.active time')?.textContent === t,
+      times[1],
+    )
     assert.equal(await p.locator('.result.active time').innerText(), times[1])
     await hit('暂停路线')
+    await p.locator('.route-hop').waitFor({ state: 'detached' })
     await p.locator('.sample select').selectOption('物品')
     await snap('07-行李')
     assert.ok((await p.locator('.result').count()) >= 3)
@@ -149,6 +167,7 @@ await local(async (p) => {
     await expect('人数突增 · 持续围聚')
     await next(4)
     await snap(4)
+    assert.equal(await p.locator('.toast').count(), 0, 'stale status after task switch')
     assert.equal(await p.locator('.sequence button').count(), 12)
     await expect('疑似激烈接触 · 待甄别')
     await controls(4)
@@ -195,7 +214,52 @@ await local(async (p) => {
     for (const m of [10, 9, 8, 7, 6, 5, 4, 3, 2, 1]) {
       await p.setViewportSize({ width: 390, height: 844 })
       await p.goto(base + '/?teach=1#' + pad(m))
-      await p.waitForTimeout(350)
+      if (m === 10) {
+        if (await p.locator('.board.detailed .back').isVisible())
+          await p.locator('.board.detailed .back').click()
+        await p.locator('.feed .event').first().waitFor()
+      } else if (m === 7 || m === 9) {
+        await p.locator('.result').first().waitFor()
+      } else {
+        await p.locator('.rules h2').waitFor()
+        if (m === 8) await expect('需在允许时段开启')
+        else await p.locator('.sequence button').first().waitFor()
+        await p.locator('.loading').waitFor({ state: 'hidden' })
+      }
+      await p.waitForTimeout(450)
+      if (m === 4) {
+        const strip = p.locator('.sequence')
+        await hit('逐张回看')
+        await p.waitForFunction(
+          () => document.querySelector('.sequence button.selected time').textContent === '15:00:07',
+        )
+        await hit('暂停')
+        await p.waitForTimeout(480)
+        assert.ok(
+          await strip.evaluate((el) => {
+            const current = el.querySelector('button.selected').getBoundingClientRect(),
+              b = el.getBoundingClientRect()
+            return el.scrollLeft > 0 && current.left >= b.left - 1 && current.right <= b.right + 1
+          }),
+          'filmstrip did not follow selected frame',
+        )
+      }
+      if (m === 7) {
+        assert.ok(
+          await p.locator('.anchors').evaluate((el) => {
+            const labels = Array.from(el.querySelectorAll('button'), (b) => b.getBoundingClientRect())
+            return labels.every((a, i) =>
+              labels
+                .slice(i + 1)
+                .every(
+                  (b) =>
+                    a.right <= b.left || b.right <= a.left || a.top >= b.bottom || b.top >= a.bottom,
+                ),
+            )
+          }),
+          'overlapping mobile route labels',
+        )
+      }
       assert.ok(
         await p.evaluate(() => document.body.scrollWidth <= innerWidth + 1),
         'mobile overflow ' + m,
@@ -204,7 +268,10 @@ await local(async (p) => {
     }
   } catch (e) {
     console.error((await p.locator('body').innerText()).slice(0, 540))
-    await p.screenshot({ path: '.runtime/err.png', fullPage: true })
+    await p.screenshot({
+      path: process.env.TOUR_DIR ? dest + '/err.png' : '.runtime/err.png',
+      fullPage: true,
+    })
     throw e
   }
 })

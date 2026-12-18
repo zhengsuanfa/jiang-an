@@ -11,6 +11,8 @@
     "start": "node server.mjs",
     "dev": "npm run build && npm start",
     "test": "node --test tests/logic.test.mjs",
+    "replay:build": "node eval/replay.mjs",
+    "test:replay": "node tests/replay.mjs",
     "test:ui": "node tests/browser.mjs",
     "test:tour": "node tests/tour.mjs",
     "classroom": "BUILD_DIR=.runtime/class-dist WEB_ONLY=1 node build.mjs && PORT=4618 CLASSROOM=1 BUILD_DIR=.runtime/class-dist node server.mjs"

@@ -156,6 +156,8 @@ export function mount(host) {
     mesh.frustumCulled = false
     scene.add(mesh)
   }
+  let manual = false,
+    sweep = 0
   let angle = 0.39,
     pitch = 0.79,
     zoom = 1,
@@ -171,14 +173,18 @@ export function mount(host) {
   })
   resize.observe(host)
   const reset = () => {
+    manual = false
+    sweep = 0
     angle = 0.39
     pitch = 0.79
     zoom = 1
   }
   function scale(v) {
+    manual = true
     zoom = Math.min(2.5, Math.max(0.75, v))
   }
   canvas.onpointerdown = (e) => {
+    manual = true
     canvas.setPointerCapture(e.pointerId)
     start = [e.clientX, e.clientY, angle, pitch]
   }
@@ -197,6 +203,10 @@ export function mount(host) {
   function draw(t) {
     raf = requestAnimationFrame(draw)
     if (!height || !width || document.hidden || t - prev < (start ? 16 : reduced ? 150 : 50)) return
+    if (!reduced && !manual && host.dataset.sweep === 'on') {
+      sweep += Math.min(t - prev, 80) * 0.00015
+      angle = 0.39 + 0.3 * Math.sin(sweep)
+    }
     prev = t
     const w = Math.max(12, (10 * width) / height) / zoom,
       h = (w * height) / width

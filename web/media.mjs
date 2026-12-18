@@ -1,3 +1,4 @@
+import { scanDense } from '../submission01/src/counter.mjs'
 import { inspectShape } from './shape.mjs'
 import { zipSync } from 'fflate'
 const cache = new Map()
@@ -52,6 +53,14 @@ export function photo(key) {
     await img.decode()
     return img
   })()
+  if (key.startsWith('/api/replay/')) {
+    // Limit decoded photo retention on a long replay, including repeated scrubbing.
+    const previous = [...cache.keys()].filter((k) => k.startsWith('/api/replay/'))
+    if (previous.length >= 32) cache.delete(previous[0])
+    p.catch(() => {
+      if (cache.get(key) === p) cache.delete(key)
+    })
+  }
   if (!key.startsWith('data:') && !key.startsWith('blob:')) cache.set(key, p)
   return p
 }
@@ -81,6 +90,14 @@ export function jpeg(c) {
 export async function infer(img, mode) {
   const start = performance.now()
   const result = await api('analyze?mode=' + mode, await jpeg(img))
+  if (mode === 1 && result.proposals) {
+    const detect = async (patch) => api('analyze?mode=1&tile=1', await jpeg(patch))
+    const dense = await scanDense(img, { ...result.proposals, elapsed: result.elapsed }, detect)
+    result.objects = dense.boxes
+    result.elapsed = dense.elapsed
+    result.denseTiles = dense.denseTiles
+    delete result.proposals
+  }
   if (mode === 6 || mode === 8) result.shapes = inspectShape(img, mode)
   return { ...result, total: Math.round(performance.now() - start) }
 }

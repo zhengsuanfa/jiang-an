@@ -78,7 +78,7 @@ function Overview({ rows, status, setStatus }) {
             </i>
             <div>
               <small>{label}</small>
-              <strong>{pad(v)}</strong>
+              <strong key={v}>{pad(v)}</strong>
             </div>
             <div className="bars" title="按时段统计，每 2 小时一格" aria-hidden>
               {Array.from({ length: 12 }, (_, b) => {
@@ -99,7 +99,7 @@ function Overview({ rows, status, setStatus }) {
     </div>
   )
 }
-export function City({ rows, selected, pick }) {
+export function City({ rows, selected, pick, replay = false, playing = false }) {
   const [view, setView] = useState([1, 0, 0]),
     [labels, setLabels] = useState(true),
     [flat, setFlat] = useState(false),
@@ -138,6 +138,7 @@ export function City({ rows, selected, pick }) {
     setView([k, clamp(dx, k), clamp(dy, k)])
   }
   useEffect(() => {
+    if (replay) return
     setView([1, 0, 0])
     model.current?.reset()
   }, [selected?.id, three])
@@ -166,6 +167,7 @@ export function City({ rows, selected, pick }) {
         <div
           key={String(three)}
           ref={overlay}
+          data-sweep={replay && playing ? 'on' : 'off'}
           className={three ? 'moving model' : 'moving'}
           style={{ transform: 'translate(' + dx + '%,' + dy + '%) scale(' + z + ')' }}
         >
@@ -174,11 +176,11 @@ export function City({ rows, selected, pick }) {
           {visible.map((row) => {
             let on = row.id === selected?.id,
               [x, y] = markers[row.slot || row.m],
-              I = icons[row.m],
-              tone = grades[row.s]
+              I = row.icon || icons[row.m],
+              tone = replay ? row.tone : grades[row.s]
             return (
               <button
-                key={row.id}
+                key={replay ? row.slot : row.id}
                 data-slot={row.slot || row.m}
                 className={'marker ' + (on ? 'selected' : '')}
                 aria-label={'定位 ' + row.id + ' ' + row.place}
@@ -190,11 +192,11 @@ export function City({ rows, selected, pick }) {
                   '--tone': tone,
                 }}
               >
-                {on && <Pulse color={tone} />}
+                {on && (replay ? <span className="beacon rx-pulse" /> : <Pulse color={tone} />)}
                 <i>
                   <I size={on ? 20 : 15} />
                 </i>
-                {on ? (
+                {on && !replay ? (
                   <div
                     className={
                       'map-callout ' +
@@ -218,7 +220,7 @@ export function City({ rows, selected, pick }) {
       <div className="maphead">
         <span>
           <Map size={16} />
-          街区态势
+          {replay ? '样本点位分布' : '街区态势'}
         </span>
         <div className="switch">
           <button
@@ -275,9 +277,23 @@ export function City({ rows, selected, pick }) {
       </div>
       <div className="mapfoot">
         <span>
-          <span className="live" /> {visible.length} 个示意点位
+          {replay ? (
+            <strong className="rx-location" style={{ '--tone': selected.tone }}>
+              {selected.place}　{selected.summary}
+            </strong>
+          ) : (
+            <>
+              <span className="live" /> {visible.length} 个示意点位
+            </>
+          )}
         </span>
-        <small>{three ? '拖动旋转 · 非实测模型' : '合成示意 · 非实测坐标'}</small>
+        <small>
+          {replay
+            ? visible.length + ' 个示意点位 · 非拍摄地'
+            : three
+              ? '拖动旋转 · 非实测模型'
+              : '合成示意 · 非实测坐标'}
+        </small>
       </div>
     </section>
   )
@@ -291,7 +307,9 @@ function Inspector({ row: r, update, openTool, back }) {
     [busy, setBusy] = useState(false)
   const box = useRef()
   useEffect(() => {
-    box.current?.scrollTo(0, box.current.scrollHeight)
+    // Bring the most recent note into view from its first line, even on a short display.
+    const history = box.current
+    if (history?.lastElementChild) history.scrollTop = history.lastElementChild.offsetTop
   }, [r.rev])
   async function act(action) {
     setBusy(true)

@@ -131,7 +131,7 @@ try {
     precision: hits / q.reduce((s, r) => s + r.ids.length, 0),
   }
   writeFileSync(
-    'docs/验收/补充实测.json',
+    (process.env.EVAL_DIR || 'docs/验收') + '/补充实测.json',
     JSON.stringify({ date: new Date().toISOString(), summary, evidence, q }, null, 1),
   )
   console.log(summary)

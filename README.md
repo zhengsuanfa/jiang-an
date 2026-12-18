@@ -8,11 +8,10 @@
 
 在 Apple 芯片 Mac 上准备 Node.js 22.13+、Xcode Command Line Tools、Chrome。仓库不含模型权重、运行库、本地数据库、导入图片或已打包的提交文件。内置演示图片为 AI 合成。
 
-1. 克隆仓库并进入项目根目录。阅读[模型与素材说明](docs/验收/一页说明.md)，确认各项许可后，从 [Apple 模型库](https://developer.apple.com/machine-learning/models/) 取得 `YOLOv3FP16.mlmodel`，放到 `models/`。
+1. 克隆仓库并进入项目根目录。阅读[模型与素材说明](docs/验收/一页说明.md)并确认相关许可。默认使用 RT-DETR、CLIP 与系统 Vision，不要求额外下载 Apple 的补检模型。未配置可选模型时，#01 自动走 RT-DETR 密集切片路径，大图可能超过 1 秒。
 2. 在项目根目录运行以下命令。首次安装依赖及获取其余模型需要联网，之后推理在本机运行。
 
 ```sh
-shasum -a 256 -c models/SHA256SUMS
 npm ci
 node native/fetch-models.mjs
 shasum -a 256 -c models/v2.sha256
@@ -25,7 +24,19 @@ npm start
 
 如只想构建独立版，见 [#01 离线版源码与构建步骤](submission01/README.md)。
 
-> **给老师演示 #10 → #01**：双击 [启动老师演示.command](启动老师演示.command)，打开 [课堂版](http://127.0.0.1:4618/?teach=1#10)。使用独立数据库，不影响 4610。见 [课堂说明和最新自测](docs/倒序讲解/说明.md) 及 [十页讲解提词卡](docs/倒序讲解/讲解提词卡.pdf)。下方 4610 说明和 v2.1 报告属于此前的常规版本。
+## 动态回放
+
+启动后打开[图片实测回放](http://127.0.0.1:4610/#replay)，或从综合看板点「动态回放」。双击「启动江岸智巡.command」也直接进入。支持暂停、拖动、按来源或检出类别筛选、0.5–4 倍速与循环；系统开启减少动态效果时默认暂停。点地图、列表或曲线可暂停定位，点「本机复测本图」重新调用检测引擎。
+
+- 内置 66 张 AI 合成样本的推理记录，另可使用本机已有的 268 张 COCO 2017 公开图片。图片互相独立，三个累计指标是从当前筛选序列首张至游标的检出框之和，不是现场人数。地图轮换分配示意位置，不表示实际拍摄地。回放和复测不写入事件库或日报。
+- 生成回放：先构建主项目，安装本机 Chrome，执行 `npm run replay:build` 更新合成图结果。如果已按下方「复测与约束」准备三批授权原图，则执行 `npm run replay:build -- --coco`，同时生成本地公开样本结果。两者都使用临时内存数据库且不下载图片。生成后重新构建再启动。验证命令：`npm run test:replay`。
+- 合成图推理摘要保存在 `public/replay-ai.json`。公开图仅从 `.runtime/bench/images/` 读取，经摘要校验匹配 `.runtime/replay/coco.json`；两者均不随源码分发。演示记录不作为验收成绩。
+
+## 前台和后台
+
+- [按题号演示 #01 → #10](http://127.0.0.1:4610/?teach=1&order=asc#01)：逐题推理内置合成图。#08 需手动启用。也可以双击 [启动老师演示.command](启动老师演示.command) 使用独立的 4618 课堂服务。
+- [运行管理后台](http://127.0.0.1:4610/admin.html#01)：本机只读审计，按题号筛选教学库记录，核对证据、处置日志及实时引擎计数。新库默认为空。先在同一端口的合成教学空间打开 #10，等待 #01–06 分镜分析入库；#07–09 从工作台人工送核后查看。#10 汇总所有来源。运行计数是服务进程级指标，不等于事件数量。
+- 只在本机使用，网页不托管图片。第三方权重、使用中产生的数据库以及选手填报材料不进入代码仓库。
 
 当前为真实推理版，不是全部赛题验收通过版。先看 [逐题自测](docs/验收/逐项报告.md) 和 [一页说明](docs/验收/一页说明.md)。历史 v1 截图、旧 ZIP 和《模型与自测》含模拟结果，不作本版成绩。
 
@@ -34,7 +45,7 @@ npm start
 - 完成以上构建后，双击 [启动江岸智巡.command](启动江岸智巡.command)，或在本目录执行 `npm start`，访问 http://127.0.0.1:4610/ 。等待“引擎就绪”，预热不计入工作台统计。停止前台服务按 Ctrl+C。只绑定回环；无自启动、无 CDN。手机适配指浏览器窄屏，不向手机开放本机服务。
 - 已测环境：Apple Silicon、16 GB、macOS 27.2，Node 22.23.2，Chrome。建议另留 2 GB 空间，历史图片另计。未验证 Windows、Linux、Intel Mac。原生构建需要 Xcode Command Line Tools、swiftc、clang++；Node 22.13+ 支持内置 SQLite，实验性提示不影响运行。
 - 修改代码：先停本项目服务，`npm run build` 再 `npm start`。临时隔离库使用 `TEST_DB=1 PORT=4621 npm start`。浏览器本地存储按端口隔离，SQLite 仅 TEST_DB=1 用内存库。正式库在 .runtime/local.sqlite，不要随代码分发。
-- 异机重建：在新目录放源码及锁文件，按授权准备 `npm ci` 依赖；将 [Apple 模型库](https://developer.apple.com/machine-learning/models/) 的 YOLOv3FP16.mlmodel（124207764 字节）放入 models，核对 `shasum -a 256 -c models/SHA256SUMS`。经许可后执行 `node native/fetch-models.mjs` 获取 [ORT 1.22.0](https://github.com/microsoft/onnxruntime/releases/tag/v1.22.0)、RT-DETR、CLIP 与词表，约 264 MB，项目内解包；`shasum -a 256 -c models/v2.sha256`，`codesign --verify --verbose .runtime/ort/lib/libonnxruntime.1.22.0.dylib`，再构建。ORT 的 SHA 是本机下载基线，不是独立签发的官方摘要。启动、构建、推理不自动联网下载。
+- 异机重建：在新目录放源码及锁文件，按授权准备 `npm ci` 依赖；可选补检：将 [Apple 模型库](https://developer.apple.com/machine-learning/models/) 的 YOLOv3FP16.mlmodel（124207764 字节）放入 models，核对 `shasum -a 256 -c models/SHA256SUMS`。经许可后执行 `node native/fetch-models.mjs` 获取 [ORT 1.22.0](https://github.com/microsoft/onnxruntime/releases/tag/v1.22.0)、RT-DETR、CLIP 与词表，约 264 MB，项目内解包；`shasum -a 256 -c models/v2.sha256`，`codesign --verify --verbose .runtime/ort/lib/libonnxruntime.1.22.0.dylib`，再构建。ORT 的 SHA 是本机下载基线，不是独立签发的官方摘要。启动、构建、推理不自动联网下载。
 - 目录：native/Plus.mm 和 native/Vision.swift 是常驻推理进程，native/fuse.mjs 处理跨尺度去重；web/logic.mjs 是规则、web/search.mjs 是索引与排序；server.mjs 提供回环服务、SQLite 和 SSE，web/city.js 为交互式 Three.js 示意模型。
 
 ## 五分钟演示

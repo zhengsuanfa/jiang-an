@@ -126,7 +126,7 @@ function Chart({ values, pred }) {
           </svg>
           {series.map((v, i) => (
             <span
-              className={i > k ? 'future' : ''}
+              className={i > k ? 'future' : i === k ? 'observed' : ''}
               title={v + ' 人'}
               key={i}
               style={{ left: X(i) + '%', top: Y(v) + '%' }}
@@ -189,31 +189,33 @@ function Setup({ m, c, save, tell }) {
             <span>密度分级 · 人/㎡</span>
             <small>含下限</small>
           </div>
-          {['蓝色', '黄色', '橙色', '红色'].map((name, i) => (
-            <label className="field" key={name}>
-              <span>
-                <i style={{ background: ['#3c9dff', '#ffe45c', '#ff9848', '#ff5768'][i] }} />
-                {name}
-              </span>
-              <small>≥</small>
-              <input
-                aria-label={name + '阈值'}
-                type="number"
-                min="0"
-                step=".1"
-                disabled={!i}
-                value={i ? c.limits[i - 1] : 0}
-                onChange={(e) =>
-                  save({
-                    ...c,
-                    limits: c.limits.map((x, k) =>
-                      k === i - 1 ? (e.target.value === '' ? '' : Number(e.target.value)) : x,
-                    ),
-                  })
-                }
-              />
-            </label>
-          ))}
+          <div className="density-limits">
+            {['蓝色', '黄色', '橙色', '红色'].map((name, i) => (
+              <label className="field" key={name}>
+                <span>
+                  <i style={{ background: ['#3c9dff', '#ffe45c', '#ff9848', '#ff5768'][i] }} />
+                  {name}
+                </span>
+                <small>≥</small>
+                <input
+                  aria-label={name + '阈值'}
+                  type="number"
+                  min="0"
+                  step=".1"
+                  disabled={!i}
+                  value={i ? c.limits[i - 1] : 0}
+                  onChange={(e) =>
+                    save({
+                      ...c,
+                      limits: c.limits.map((x, k) =>
+                        k === i - 1 ? (e.target.value === '' ? '' : Number(e.target.value)) : x,
+                      ),
+                    })
+                  }
+                />
+              </label>
+            ))}
+          </div>
         </>
       )}
       {m === 2 && field('fast', '快速位移阈值 (%/秒)', 1, 100)}
@@ -366,6 +368,19 @@ export default function Analyze({ m, tell, nav, submit, native, teaching = false
     setDraft(c)
     loadClass(8, c)
   }
+  const sequence = useRef(null)
+  useEffect(() => {
+    const strip = sequence.current,
+      item = strip?.querySelector('.selected')
+    if (!item || strip.scrollWidth <= strip.clientWidth) return
+    const a = item.getBoundingClientRect(),
+      b = strip.getBoundingClientRect()
+    if (a.left < b.left || a.right > b.right)
+      strip.scrollTo({
+        left: strip.scrollLeft + a.left - b.left - (b.width - a.width) / 2,
+        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+      })
+  }, [idx, frames.length])
   useEffect(() => {
     if (!playing || prog || draw) return
     const timer = setInterval(() => setIdx((i) => (i + 1) % frames.length), 900)
@@ -767,7 +782,7 @@ export default function Analyze({ m, tell, nav, submit, native, teaching = false
               }
             />
             {prog && (
-              <div className="loading">
+              <div className="loading" role="status">
                 <Loader />
                 {prog}
                 <Btn
@@ -913,11 +928,12 @@ export default function Analyze({ m, tell, nav, submit, native, teaching = false
             </div>
           )}
           {frames.length > 1 && (
-            <div className="sequence">
+            <div className="sequence" data-playing={playing} ref={sequence}>
               {frames.map((item, i) => (
                 <button
                   key={i}
                   disabled={!!draw}
+                  aria-current={i === idx ? 'step' : undefined}
                   className={
                     (i === idx ? 'selected ' : '') +
                     (triggers[i] ? 'flagged ' : '') +
@@ -939,6 +955,7 @@ export default function Analyze({ m, tell, nav, submit, native, teaching = false
           <Caption extra={<span className="ref">#{pad(m)}</span>}>分析结果</Caption>
           <div className="rules-scroll">
             <h2
+              key={effective ? 'off' : result.title}
               style={
                 m === 1 && !demo
                   ? {
@@ -955,7 +972,7 @@ export default function Analyze({ m, tell, nav, submit, native, teaching = false
             {result.stats.map(([k, v]) => (
               <div className="field output" key={k}>
                 {k}
-                <strong>{v}</strong>
+                <strong key={String(v)}>{v}</strong>
               </div>
             ))}
             {m === 6 && result.flag && (

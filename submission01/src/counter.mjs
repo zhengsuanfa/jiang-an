@@ -39,8 +39,13 @@ function windows(image, proposals) {
 export async function count(input, progress = () => {}) {
   const start = performance.now()
   const image = typeof input === 'string' ? crop(await photo(input)) : await loadFile(input)
-  const { width: W, height: H } = image
   const model = await detect(image)
+  return scanDense(image, model, detect, progress, start)
+}
+
+// Shared by the portable ten-topic kit when the optional Apple model isn't present.
+export async function scanDense(image, model, detect, progress = () => {}, start = performance.now()) {
+  const { width: W, height: H } = image
   const base = fuse(model, 0.36)
   const tiles = windows(image, model.objects.concat(model.other))
   const extras = []
