@@ -1,0 +1,86 @@
+
+> jiang-an-local@0.1.0 test
+> node --test tests/logic.test.mjs
+
+TAP version 13
+# Subtest: 围栏几何和边界
+ok 1 - 围栏几何和边界
+  ---
+  duration_ms: 0.677667
+  type: 'test'
+  ...
+# Subtest: 四级分段下限和预测
+ok 2 - 四级分段下限和预测
+  ---
+  duration_ms: 0.577875
+  type: 'test'
+  ...
+# Subtest: 邻帧仅匹配一次
+ok 3 - 邻帧仅匹配一次
+  ---
+  duration_ms: 0.097959
+  type: 'test'
+  ...
+# Subtest: 持续倒地与正常动作间断
+ok 4 - 持续倒地与正常动作间断
+  ---
+  duration_ms: 0.055875
+  type: 'test'
+  ...
+# Subtest: 聚集白名单及跨午夜时段
+ok 5 - 聚集白名单及跨午夜时段
+  ---
+  duration_ms: 1.190708
+  type: 'test'
+  ...
+# Subtest: 08 默认停用；持续遮面须有多帧
+ok 6 - 08 默认停用；持续遮面须有多帧
+  ---
+  duration_ms: 0.247708
+  type: 'test'
+  ...
+# Subtest: 中文时间和点位筛选
+ok 7 - 中文时间和点位筛选
+  ---
+  duration_ms: 0.519542
+  type: 'test'
+  ...
+# Subtest: 复核状态机与跨天日报
+ok 8 - 复核状态机与跨天日报
+  ---
+  duration_ms: 0.894917
+  type: 'test'
+  ...
+# Subtest: 突增过窗、活动结束不能沿用白名单内基数
+ok 9 - 突增过窗、活动结束不能沿用白名单内基数
+  ---
+  duration_ms: 1.023916
+  type: 'test'
+  ...
+# Subtest: 持续时长要求位置连续且无超限断档
+ok 10 - 持续时长要求位置连续且无超限断档
+  ---
+  duration_ms: 0.292083
+  type: 'test'
+  ...
+# Subtest: 近距离不等于冲突，长条不等于刀具；短窗不外推
+ok 11 - 近距离不等于冲突，长条不等于刀具；短窗不外推
+  ---
+  duration_ms: 0.107
+  type: 'test'
+  ...
+# Subtest: 进入事件和区内静态车辆分开，交通分类不混淆
+ok 12 - 进入事件和区内静态车辆分开，交通分类不混淆
+  ---
+  duration_ms: 0.247459
+  type: 'test'
+  ...
+1..12
+# tests 12
+# suites 0
+# pass 12
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 77.927584

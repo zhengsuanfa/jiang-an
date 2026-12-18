@@ -1,0 +1,40 @@
+{
+  "checked": "2026-12-18T05:43:13.901Z",
+  "url": "http://127.0.0.1:4618/?teach=1#10",
+  "checklist": 31,
+  "dashboardAfterReload": [
+    {
+      "topic": 4,
+      "status": "待复核",
+      "supporting": 10
+    },
+    {
+      "topic": 5,
+      "status": "待复核",
+      "supporting": 3
+    },
+    {
+      "topic": 1,
+      "status": "待复核",
+      "supporting": 3
+    },
+    {
+      "topic": 2,
+      "status": "待复核",
+      "supporting": 3
+    },
+    {
+      "topic": 3,
+      "status": "待复核",
+      "supporting": 3
+    },
+    {
+      "topic": 6,
+      "status": "待复核",
+      "supporting": 1
+    }
+  ],
+  "classroom": true,
+  "externalSamples": 104,
+  "errors": []
+}

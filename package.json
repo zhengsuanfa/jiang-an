@@ -1,0 +1,30 @@
+{
+  "name": "jiang-an-local",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node server.mjs",
+    "dev": "npm run build && npm start",
+    "test": "node --test tests/logic.test.mjs",
+    "test:ui": "node tests/browser.mjs",
+    "test:tour": "node tests/tour.mjs",
+    "classroom": "BUILD_DIR=.runtime/class-dist WEB_ONLY=1 node build.mjs && PORT=4618 CLASSROOM=1 BUILD_DIR=.runtime/class-dist node server.mjs"
+  },
+  "dependencies": {
+    "react": "19.2.7",
+    "react-dom": "19.2.7",
+    "three": "0.180.0",
+    "lucide-react": "0.577.0",
+    "fflate": "0.7.4"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.1",
+    "playwright-core": "1.64.1",
+    "prettier": "3.9.5"
+  }
+}

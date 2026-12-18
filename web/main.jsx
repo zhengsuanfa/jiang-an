@@ -1,0 +1,514 @@
+import React, { useEffect, useState, useRef, lazy, Suspense } from 'react'
+import { createRoot } from 'react-dom/client'
+import {
+  LayoutDashboard,
+  ScanLine,
+  Route,
+  Search,
+  BookText,
+  ShieldCheck,
+  Maximize,
+  Minimize,
+  ChevronDown,
+  Settings2,
+  RotateCcw,
+  LockKeyhole,
+  ArrowRight,
+  PanelTop,
+  Layers3,
+  Clock3,
+  Check,
+  FileText,
+  TriangleAlert,
+} from 'lucide-react'
+import { api, photo, crop } from './media.mjs'
+import { Board, Report } from './dashboard'
+import { Btn, Modal, Select, useLocal, icons, Picture } from './ui'
+import { stamp, pad, names, places } from './records.mjs'
+import { teaching, route, Stepper, TourTools, Guide } from './tour'
+import { prepareBoard } from './lesson.mjs'
+import './style.css'
+const Analyze = lazy(() => import('./analyze')),
+  Archive = lazy(() => import('./archive'))
+const routes = [
+  [0, '综合看板', LayoutDashboard],
+  [1, '图片分析', ScanLine],
+  [7, '轨迹溯源', Route],
+  [9, '一句话查图', Search],
+  [10, '值班日报', BookText],
+]
+function Clock() {
+  const [dt, tick] = useState(stamp())
+  useEffect(() => {
+    const id = setInterval(() => tick(stamp()), 1000)
+    return () => clearInterval(id)
+  }, [])
+  return (
+    <time className="clock">
+      {dt.slice(0, 10).replaceAll('-', '.')} <strong>{dt.slice(11)}</strong>
+    </time>
+  )
+}
+function here() {
+  if (teaching && location.hash === '#report') return 10
+  const n = Number(location.hash.slice(1))
+  if (teaching && n === 10) return 0
+  return Number.isInteger(n) && n >= 0 && n <= 10 ? n : 0
+}
+function Validation({ close }) {
+  const [d, load] = useState(null),
+    [idx, select] = useState(0)
+  useEffect(() => {
+    api('validation')
+      .then(load)
+      .catch(() => load(false))
+  }, [])
+  const r = d?.runs?.[idx],
+    p = (v) => (100 * v).toFixed(2) + '%'
+  return (
+    <Modal big title="离线实测 · COCO 2017 验证集" close={close}>
+      {!r ? (
+        <div className="empty">{d === false ? '没有完整的实测文件' : '正在读取本机结果…'}</div>
+      ) : (
+        <div className="validation">
+          <div className="tools">
+            {d.runs.map((x, i) => (
+              <Btn key={i} className={idx === i ? 'active' : ''} onClick={() => select(i)}>
+                {{
+                  'classroom-holdout': '课堂版复测',
+                  'v21-holdout': 'v2.1 增补集',
+                  'v21-test': 'v2.1 原集',
+                  'baseline-test': '原集旧版',
+                }[x.name] || x.name}{' '}
+                · {x.N} 张
+              </Btn>
+            ))}
+          </div>
+          <p>
+            本机执行：{new Date(r.date).toLocaleString('zh-CN')}　·　这是公开图片自测，不是导师验收。
+          </p>
+          {[
+            [
+              '01',
+              '全图人数平均绝对百分比误差',
+              p(r.crowd.mape),
+              r.crowd.within + ' / ' + r.crowd.n + ' 张在 10% 以内',
+            ],
+            [
+              '02',
+              '三类框匹配 F1',
+              p(r.traffic.f1),
+              '精确率 ' + p(r.traffic.precision) + ' · 召回 ' + p(r.traffic.recall),
+            ],
+            [
+              '06',
+              '普通刀类框召回',
+              p(r.knife.recall),
+              r.knife.tp + ' / ' + (r.knife.tp + r.knife.fn) + ' 个 · 非长刀道具',
+            ],
+            [
+              '09',
+              '中文类别查图 Top 5',
+              r.queries + ' / 10',
+              '仅检索排序 · 最慢 ' + r.searchMS.toFixed(2) + ' ms',
+            ],
+          ].map(([m, label, value, desc]) => (
+            <div key={m} className="measure">
+              <small>#{m}</small>
+              <span>
+                {label}
+                <small>{desc}</small>
+              </span>
+              <strong>{value}</strong>
+            </div>
+          ))}
+          <h3>单图处理 · 本批最高耗时</h3>
+          {[1, 2, 6, 9].map((m) => (
+            <div className="benchmark" key={m}>
+              <span>#{pad(m)}</span>
+              <div>
+                <i style={{ width: Math.min(100, r.ms[m].max / 10) + '%' }} />
+              </div>
+              <b>{Math.ceil(r.ms[m].max)} ms</b>
+            </div>
+          ))}
+          <p>
+            计时含本机图片解码及推理，不含冷启动和页面绘制；#09 此处为建索引耗时。检测框按 IoU ≥ 0.5
+            一对一匹配。
+          </p>
+          <p>
+            静态照片无法证明持续倒地、冲突事件、驶入、每小时误报率或四点位找回率。未给缺少真值的项目打分。
+          </p>
+        </div>
+      )}
+    </Modal>
+  )
+}
+function App() {
+  const [m, setM] = useState(here),
+    [demo, setDemo] = useLocal(teaching ? 'class-space' : 'v2-space', teaching),
+    [lessonStatus, showLesson] = useState(''),
+    [live, setLive] = useState({}),
+    [data, set] = useState({ rows: [] }),
+    [detail, setDetail] = useState(false),
+    [selection, setSelection] = useState(''),
+    [modal, open] = useState(null),
+    [toast, notify] = useState(''),
+    [full, fill] = useState(false)
+  const seq = useRef(0),
+    toastId = useRef()
+  function tell(msg) {
+    notify(msg)
+    clearTimeout(toastId.current)
+    toastId.current = setTimeout(() => notify(''), 3600)
+  }
+  async function reload(space = demo) {
+    const id = ++seq.current
+    try {
+      const d = await api('events?demo=' + (space ? 1 : 0))
+      if (seq.current === id) set({ ...d, space })
+    } catch (e) {
+      tell(e.message)
+    }
+  }
+  useEffect(() => {
+    reload()
+    const channel = new EventSource('/api/live')
+    channel.onmessage = (evt) => {
+      const d = JSON.parse(evt.data)
+      setLive({ ...d, connected: true })
+      if (d.changed) reload()
+    }
+    channel.onerror = () => setLive((x) => ({ ...x, connected: false }))
+    const f = () => reload()
+    window.addEventListener('focus', f)
+    return () => {
+      channel.close()
+      window.removeEventListener('focus', f)
+    }
+  }, [demo])
+  useEffect(() => {
+    if (!teaching || !demo || m !== 0 || !live.ready) return
+    let active = true
+    prepareBoard(
+      (module, i, n) => showLesson('本机分析 #' + pad(module) + ' · ' + i + ' / ' + n),
+      () => active,
+    )
+      .then(() => {
+        if (active) {
+          showLesson('')
+          reload(true)
+        }
+      })
+      .catch((e) => {
+        if (active) {
+          showLesson('')
+          tell('课堂样本未完成：' + e.message)
+        }
+      })
+    return () => {
+      active = false
+      showLesson('')
+    }
+  }, [m, demo, live.ready])
+  useEffect(() => {
+    const hash = () => {
+        setM(here())
+        setDetail(false)
+      },
+      fs = () => fill(!!document.fullscreenElement)
+    window.addEventListener('hashchange', hash)
+    document.addEventListener('fullscreenchange', fs)
+    return () => {
+      window.removeEventListener('hashchange', hash)
+      document.removeEventListener('fullscreenchange', fs)
+    }
+  }, [])
+  function nav(n, show = false) {
+    if (n !== m) history.pushState(null, '', '#' + route(n))
+    setM(n)
+    setDetail(show)
+    open(null)
+    window.scrollTo(0, 0)
+  }
+  async function update(row, action, note) {
+    try {
+      const val = await api('update', { id: row.id, rev: row.rev, action, note })
+      set((old) => ({ ...old, rows: old.rows.map((r) => (r.id === val.id ? val : r)) }))
+      tell('已写入处置记录')
+      return true
+    } catch (e) {
+      tell(e.message)
+      await reload()
+      return false
+    }
+  }
+  async function submit(e) {
+    e.preventDefault()
+    const form = new FormData(e.target)
+    const s = modal
+    open({ ...s, busy: true })
+    try {
+      let img = crop(await photo(s.pic), undefined, 1450)
+      const row = await api('add', {
+        m: s.module,
+        slot: Number(form.get('slot')),
+        demo: !!s.demo,
+        capture: s.capture,
+        series: s.series,
+        supporting: s.supporting || [],
+        place: form.get('place'),
+        info: s.info,
+        image: img.toDataURL('image/jpeg', 0.89),
+        detail: form.get('detail'),
+      })
+      setDemo(!!s.demo)
+      await reload(!!s.demo)
+      setSelection(row.id)
+      nav(0, true)
+      tell('已转入提示列表 · ' + row.id)
+    } catch (e) {
+      open(s)
+      tell(e.message)
+    }
+  }
+  const rows = data.space === demo ? data.rows : []
+  const workProps = {
+    m,
+    tell,
+    nav,
+    teaching,
+    native: data.native,
+    detector: data.detector,
+    submit: (o) => open({ type: 'submit', module: m, ...o }),
+  }
+  return (
+    <div className={teaching ? 'app classroom' : 'app'}>
+      <header>
+        <button className="brand" onClick={() => nav(0)}>
+          <img src="/wave.svg" alt="" />
+          江岸智巡
+        </button>
+        {teaching ? (
+          <Stepper m={m} nav={nav} blocked={!!modal} />
+        ) : (
+          <nav>
+            {routes.map(([n, label, I]) => (
+              <button
+                key={n}
+                className={m === n || (n === 1 && [2, 3, 4, 5, 6, 8].includes(m)) ? 'selected' : ''}
+                onClick={() => nav(n)}
+              >
+                <I size={17} />
+                <span>{label}</span>
+              </button>
+            ))}
+          </nav>
+        )}
+        <div className="topright">
+          <button className="local" onClick={() => open({ type: 'settings' })}>
+            <ShieldCheck size={16} />
+            本地离线
+          </button>
+          <Btn icon={Settings2} title="运行与数据设置" onClick={() => open({ type: 'settings' })} />
+          {document.fullscreenEnabled && (
+            <Btn
+              title="全屏"
+              icon={full ? Minimize : Maximize}
+              onClick={() =>
+                full ? document.exitFullscreen() : document.documentElement.requestFullscreen()
+              }
+            />
+          )}
+        </div>
+      </header>
+      <main>
+        <div className="pagebar">
+          <div>
+            <h1>
+              {teaching && <small className="chapter">#{pad(m || 10)}</small>}
+              {m === 0
+                ? '统一预警与人工复核'
+                : m === 10
+                  ? '值班日报'
+                  : m === 7
+                    ? '跨点位图片轨迹溯源'
+                    : m === 9
+                      ? '一句话查图'
+                      : '图片分析工作台'}
+            </h1>
+            {[0, 10].includes(m) ? (
+              <Select
+                aria-label="数据空间"
+                value={demo ? 1 : 0}
+                onChange={(e) => {
+                  setDemo(e.target.value === '1')
+                  setSelection('')
+                  setDetail(false)
+                }}
+                options={[
+                  [1, 'AI 合成实测'],
+                  [0, '本地记录'],
+                ]}
+              />
+            ) : (
+              <span className="status">
+                {live.ready && live.connected
+                  ? 'RT-DETR · CLIP'
+                  : live.connected
+                    ? '本机引擎预热中'
+                    : '连接中'}
+              </span>
+            )}
+          </div>
+          <div className="pageactions">
+            {teaching ? (
+              <TourTools m={m} nav={nav} guide={() => open({ type: 'guide' })} />
+            ) : (
+              <>
+                {m === 0 && (
+                  <a className="link" href="?teach=1#10">
+                    <PanelTop size={15} />
+                    倒序讲解
+                  </a>
+                )}
+                {m === 0 && (
+                  <button className="link" onClick={() => open({ type: 'validation' })}>
+                    <FileText size={15} />
+                    实测报告
+                  </button>
+                )}
+                {m === 0 && (
+                  <button className="link" onClick={() => nav(1)}>
+                    <Layers3 size={15} />
+                    分析模块 · 09 <ArrowRight size={15} />
+                  </button>
+                )}
+                <Clock />
+              </>
+            )}
+          </div>
+        </div>
+        <Suspense fallback={<div className="empty">正在载入本地模块…</div>}>
+          {m === 0 ? (
+            <Board
+              key={String(demo)}
+              {...{ live, rows, update, openTool: nav, selection, setSelection, detail, setDetail }}
+            />
+          ) : m === 10 ? (
+            <Report
+              key={String(demo)}
+              rows={rows}
+              demo={demo}
+              select={(r) => {
+                setSelection(r.id)
+                nav(0, true)
+              }}
+            />
+          ) : [7, 9].includes(m) ? (
+            <Archive key={m} {...workProps} />
+          ) : (
+            <Analyze key={m} {...workProps} />
+          )}
+        </Suspense>
+      </main>
+      <footer>
+        <span>
+          <ShieldCheck size={14} />
+          仅作提示，须人工复核
+        </span>
+        <span>
+          {teaching
+            ? '课堂分镜 · AI 合成图与设定时标 · 本机实算，非验收成绩'
+            : '仅处理图片　·　不识别人脸　·　不自动处置'}
+        </span>
+        <span>
+          <i className="live" />
+          {live.connected
+            ? live.busy
+              ? '本机推理中 · ' + live.busy
+              : '本地服务已连接'
+            : '本地服务重连中'}
+        </span>
+      </footer>
+      {modal?.type === 'validation' && <Validation close={() => open(null)} />}
+      {teaching && lessonStatus && (
+        <div role="status" className="lesson-progress">
+          {lessonStatus}
+        </div>
+      )}
+      {modal?.type === 'guide' && <Guide m={m} nav={nav} close={() => open(null)} />}
+      {modal?.type === 'settings' && (
+        <Modal title="运行与数据" close={() => open(null)}>
+          <div className="form">
+            <h3>本机分析引擎</h3>
+            <Btn icon={FileText} onClick={() => open({ type: 'validation' })}>
+              查看公开样本实测报告
+            </Btn>
+            <p>
+              Apple Vision：{data.native ? '已连接' : '未启用'}
+              <br />
+              RT-DETR R18 · CLIP B/32 · YOLOv3 FP16：{live.ready ? '预热完成' : '待推理'}
+            </p>
+            <p>
+              常规页点击实测后推理；倒序讲解页自动分析合成素材，#08
+              仍需手动启用。合成图不计入验收。导入图片只交给本机回环服务分析。提交复核后，截图与记录保存在本机数据库；检索图库仅在本浏览器保存。请勿导入真实监控图片。
+            </p>
+            <p>街区地图为合成示意，不提供地理定位。时间与密度指标需要连续图片和区域标定。</p>
+          </div>
+        </Modal>
+      )}
+      {modal?.type === 'submit' && (
+        <Modal title="提交人工复核" close={() => !modal.busy && open(null)}>
+          <form className="form" onSubmit={submit}>
+            <Picture src={modal.pic} fit="contain" />
+            <strong>
+              {names[modal.module]} · {modal.info}
+            </strong>
+            <label>
+              点位
+              <input
+                name="place"
+                required
+                maxLength={50}
+                defaultValue={modal.place || places[modal.module]}
+              />
+            </label>
+            <label>
+              地图示意点位
+              <Select
+                name="slot"
+                defaultValue={Math.max(
+                  1,
+                  places.includes(modal.place) ? places.indexOf(modal.place) : modal.module,
+                )}
+                options={places.slice(1).map((p, i) => [i + 1, pad(i + 1) + ' · ' + p])}
+              />
+            </label>
+            <label>
+              补充说明
+              <textarea name="detail" required maxLength={500} defaultValue={modal.detail} />
+            </label>
+            <p>
+              {modal.demo ? 'AI 合成图实测' : '本地空间'} · 主图 1 张，附图{' '}
+              {modal.supporting?.length || 0} 张
+            </p>
+            <label className="agree">
+              <input required type="checkbox" />
+              确认素材有权使用，保存截图与记录到本机。
+            </label>
+            <Btn disabled={modal.busy} className="primary" icon={Check}>
+              提交并查看记录
+            </Btn>
+          </form>
+        </Modal>
+      )}
+      {toast && (
+        <div role="status" className="toast">
+          {toast}
+        </div>
+      )}
+    </div>
+  )
+}
+createRoot(document.getElementById('root')).render(<App />)
