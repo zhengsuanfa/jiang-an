@@ -75,6 +75,45 @@ export function counts(rows) {
 export function dayReport(rows, day) {
   return rows.filter((r) => r.date.startsWith(day) || r.log.some((l) => l.date.startsWith(day)))
 }
+// #10: deterministic aggregate for one day. Only counts and category names,
+// never images, places or free text. The SAIG narrative is checked against it.
+export function reportStats(rows, day) {
+  const events = dayReport(rows, day),
+    fresh = events.filter((r) => r.date.startsWith(day))
+  const modules = {}
+  for (const r of fresh) modules[names[r.m]] = (modules[names[r.m]] || 0) + 1
+  return {
+    day,
+    total: events.length,
+    fresh: fresh.length,
+    carried: events.length - fresh.length,
+    actions: events.reduce((n, r) => n + r.log.filter((l) => l.date.startsWith(day)).length, 0),
+    states: Object.fromEntries(states.map((s, i) => [s, counts(fresh)[i]])),
+    modules,
+  }
+}
+export function templateNarrative(stats) {
+  const parts = Object.entries(stats.modules).map(([k, v]) => k + ' ' + v + ' 条')
+  return (
+    stats.day +
+    ' 当日新增提示 ' +
+    stats.fresh +
+    ' 条，另有跨日记录 ' +
+    stats.carried +
+    ' 条，当日操作记录 ' +
+    stats.actions +
+    ' 条。' +
+    (stats.fresh
+      ? '当日新增中' +
+        Object.entries(stats.states)
+          .map(([k, v]) => k + ' ' + v + ' 条')
+          .join('、') +
+        '。按类别：' +
+        parts.join('、') +
+        '。'
+      : '')
+  )
+}
 export function csv(rows, day) {
   const safe = (v) => {
     let t = String(v)

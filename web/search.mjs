@@ -1,5 +1,9 @@
 import { crop, canvas, photo } from './media.mjs'
-export const cameras = ['街口', '咖啡店', '砖墙', '江边']
+import { cameras, targets } from './vocab.mjs'
+import { appearance as A, search as S } from './tuning.mjs'
+export { cameras }
+// Rule parser: the fallback when the SAIG text model is not configured or fails
+// (the page then shows 「规则解析」). The SAIG path is planMatches() below.
 export const lexicon = {
   red: /红/,
   yellow: /黄|金色/,
@@ -73,7 +77,7 @@ function color(r, g, b) {
   return 0
 }
 export function describe(img) {
-  // Coarse, quantized color blocks below the upper third; no face embeddings.
+  // Rule fallback only: coarse, quantized colour names for the regex parser.
   const c = canvas(32, 32),
     ctx = c.getContext('2d')
   ctx.drawImage(img, 0, 0, 32, 32)
@@ -91,18 +95,25 @@ export function describe(img) {
   )
   return { h, colors }
 }
-export function similarity(a, b) {
-  return a.reduce((s, n, i) => s + Math.min(n, b[i]), 0) / 4
+export function cosine(a, b) {
+  if (!a?.length || a.length !== b?.length) return null
+  let s = 0
+  for (let i = 0; i < a.length; i++) s += a[i] * b[i]
+  return s
 }
-// Object-local colour descriptors, never keypoints or face templates.
+// Index entry: detector labels, CLIP similarities, and CLIP image embeddings of
+// the frame (embedding) and of tight crops of detected people and objects
+// (crops). Computed by the local worker, stored only in this browser's
+// IndexedDB and never sent out; no face templates.
 export function indexImage(img, r, tags = '') {
   const features = r.objects
     .filter((b) => b.score >= 0.35 && b.rect[2] * img.width >= 10 && b.rect[3] * img.height >= 16)
     .slice(0, 48)
-    .map((b) => {
-      const d = describe(crop(img, b.rect, 96))
-      return { ...b, ...d, ratio: (b.rect[2] * img.width) / (b.rect[3] * img.height) }
-    })
+    .map((b) => ({
+      ...b,
+      colors: describe(crop(img, b.rect, 96)).colors,
+      ratio: (b.rect[2] * img.width) / (b.rect[3] * img.height),
+    }))
   const confidence = {}
   for (const o of r.objects)
     if (o.score >= 0.35) confidence[o.label] = Math.max(confidence[o.label] || 0, o.score)
@@ -110,43 +121,31 @@ export function indexImage(img, r, tags = '') {
     if (v >= 0.35) confidence[k] = Math.max(confidence[k] || 0, v)
   const keys = words([...Object.keys(confidence), tags].join(' '))
   return {
-    ...describe(img),
+    colors: describe(img).colors,
     ratio: img.width / img.height,
     features,
     keys,
     concepts: r.concepts,
     confidence,
+    embedding: r.embedding || null,
+    crops: (r.crops || []).map(({ label, score, rect, vec }) => ({ label, score, rect, vec })),
   }
 }
+const size = (f) => f.score * f.rect[2] * f.rect[3]
+// #07: cosine similarity of CLIP image embeddings, person crop to person crops,
+// object crop to object crops (any detector label: a wrong label still crops
+// the right region). The frame embedding stands in when there is no crop of
+// that kind. Similarity is not identity.
 export function appearance(ref, row, type) {
   if (!ref) return 0
   const people = type === '人员外观'
-  const types = ['backpack', 'suitcase', 'handbag', 'umbrella', 'box', 'bicycle', 'motorcycle']
-  const candidates = (row.features || []).filter((f) =>
-    people ? f.label === 'person' : types.includes(f.label),
-  )
-  const reference = ref.features
-    ?.filter((f) => (people ? f.label === 'person' : types.includes(f.label)))
-    .sort((a, b) => b.score * b.rect[2] * b.rect[3] - a.score * a.rect[2] * a.rect[3])[0]
-  const query = reference || ref
-  if (people) return Math.max(0, ...candidates.map((f) => similarity(query.h, f.h)))
-  const semantic = types
-    .filter((k) => (ref.concepts?.[k] || 0) >= 0.225)
-    .sort((a, b) => ref.concepts[b] - ref.concepts[a])[0]
-  const label = reference?.label || semantic
-  const bag = (k) => ['backpack', 'suitcase', 'handbag'].includes(k)
-  const scores = candidates.map((f) => {
-    const aspect = Math.exp(-Math.abs(Math.log((query.ratio || 1) / (f.ratio || 1))))
-    const color = similarity(query.h, f.h)
-    if (!label) return 0.86 * color + 0.14 * aspect
-    const strength = f.label === label ? 1 : bag(label) && bag(f.label) ? 0.36 : 0
-    return 0.54 * color + 0.12 * aspect + 0.34 * strength
-  })
-  if (label && row.concepts?.[label] > 0.23)
-    scores.push(0.5 * similarity(query.h, row.h) + Math.min(0.42, row.concepts[label] * 1.4))
-  if (!label && !scores.length) return similarity(query.h, row.h)
-  return Math.max(0, ...scores)
+  const kind = (c) => c.vec?.length && (c.label === 'person') === people
+  const query = (ref.crops || []).filter(kind).sort((a, b) => size(b) - size(a))[0]?.vec || ref.embedding
+  const pool = (row.crops || []).filter(kind).map((c) => c.vec)
+  if (!pool.length && row.embedding) pool.push(row.embedding)
+  return Math.max(0, ...pool.map((v) => cosine(query, v) ?? 0))
 }
+export const appearanceThreshold = A.threshold
 const palette = ['red', 'black', 'white', 'yellow', 'blue', 'gray', 'green']
 function rank(r, keys, q) {
   const objects = keys.filter((k) => !palette.includes(k))
@@ -194,6 +193,82 @@ export function matches(rows, q, cam, start, end) {
         : !q.trim() ||
           r.tags.includes(q.trim()) ||
           (time && /^(上午|下午|早上|晚上)?[\d点时:分前后以后之\s]+$/.test(q)),
+    )
+    .sort((a, b) => b.hits - a.hits || a.time.localeCompare(b.time))
+}
+// #09 SAIG path. result.plan: validated JSON from the SAIG text model;
+// result.vectors: local CLIP text encodings of its English prompts (result.index
+// says which vector is which). All matching below runs in this browser.
+export function colorScore(vec, palette, color) {
+  const sims = Object.entries(palette)
+    .map(([c, t]) => [c, (cosine(vec, t) ?? 0) * S.colorScale])
+    .sort((a, b) => b[1] - a[1])
+  const sum = sims.reduce((s, x) => s + Math.exp(x[1] - sims[0][1]), 0)
+  const at = sims.findIndex((x) => x[0] === color)
+  // CLIP confuses neighbouring shades (black/gray, red/orange); accept top-k.
+  return {
+    p: at < 0 ? 0 : Math.exp(sims[at][1] - sims[0][1]) / sum,
+    top: at >= 0 && at < S.colorTop,
+  }
+}
+export function rankPlan(r, { plan, index, vectors }) {
+  if (!r.embedding || !vectors) return null
+  let value = 0
+  for (const key of plan.objects) {
+    const det = r.confidence?.[key] || 0
+    if (det || r.keys?.includes(key)) value += 1 + det
+    else {
+      // Detector missed it: the whole frame must still match the object phrase.
+      const sim = cosine(r.embedding, vectors[index.objects[key]]) ?? 0
+      if (sim < S.objectSim) return { hits: -1, prompt: 0 }
+      value += sim
+    }
+  }
+  for (const [i, a] of plan.attributes.entries()) {
+    const label = targets[a.target].label
+    const crops = (r.crops || []).filter((c) => c.label === label && c.vec?.length)
+    const pool = crops.length ? crops.map((c) => c.vec) : [r.embedding]
+    const palette = Object.fromEntries(
+      Object.entries(index.attributes[i]).map(([c, j]) => [c, vectors[j]]),
+    )
+    const hits = pool.map((v) => colorScore(v, palette, a.color)).filter((x) => x.top)
+    if (!hits.length) return { hits: -1, prompt: 0 }
+    value += Math.max(...hits.map((x) => x.p))
+  }
+  const views = [r.embedding, ...(r.crops || []).filter((c) => c.vec?.length).map((c) => c.vec)]
+  const prompt = Math.max(
+    0,
+    ...index.prompts.flatMap((j) => views.map((v) => cosine(v, vectors[j]) ?? 0)),
+  )
+  return { hits: value + prompt, prompt }
+}
+export function planMatches(rows, result, q, cam, start, end) {
+  const { time, places, open } = result.plan
+  const scored = rows
+    .filter((r) => {
+      const t = r.time.slice(0, 5),
+        mins = Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5))
+      return (
+        (!cam || r.cam === cam) &&
+        (!places.length || places.includes(cameras[r.cam - 1])) &&
+        t >= start &&
+        t <= end &&
+        (!time || (time.before ? mins <= time.minute : mins >= time.minute))
+      )
+    })
+    .map((r) => {
+      const x = rankPlan(r, result)
+      // An index built before embeddings existed falls back to the rule rank.
+      return x ? { ...r, ...x } : { ...r, hits: rank(r, parse(q).keys, q), prompt: null }
+    })
+    .filter((r) => r.hits >= 0)
+  // Conditions beyond objects and colours (pose, action, style, scene) live only
+  // in the English prompts: keep frames close to the best CLIP match.
+  const best = Math.max(0, ...scored.map((r) => r.prompt ?? 0))
+  return scored
+    .filter(
+      (r) =>
+        !open || r.prompt === null || (r.prompt >= S.promptSim && r.prompt >= best - S.promptBand),
     )
     .sort((a, b) => b.hits - a.hits || a.time.localeCompare(b.time))
 }

@@ -1,12 +1,26 @@
 import { replayData, replaySample } from './native/replay.mjs'
-import { fuse, rescue } from './native/fuse.mjs'
+import { fuse, rescue, overlap } from './native/fuse.mjs'
 import http from 'node:http'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { existsSync, readFileSync, mkdirSync, statSync } from 'node:fs'
-import { resolve, extname, sep } from 'node:path'
+import { resolve, extname, sep, basename } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { change, stamp } from './web/records.mjs'
+import { change, stamp, reportStats, templateNarrative } from './web/records.mjs'
+import { tokens } from './native/prompts.mjs'
+import {
+  saigConfig,
+  createChat,
+  parseQuery,
+  planTexts,
+  narrate,
+  checkNarrative,
+} from './native/saig.mjs'
+// SAIG settings live in .env (git-ignored). Variables already set in the
+// environment win, so tests can disable SAIG with SAIG_API_KEY= .
+if (existsSync('.env')) process.loadEnvFile('.env')
+const saig = saigConfig()
+const chat = createChat(saig)
 const port = Number(process.env.PORT || 4610)
 const dir = resolve(process.env.BUILD_DIR || 'dist')
 mkdirSync('.runtime', { recursive: true, mode: 0o700 })
@@ -26,7 +40,17 @@ db.exec(
 const insert = db.prepare('INSERT INTO events VALUES(?,?,?,?)')
 const get = db.prepare('SELECT record FROM events WHERE id=?')
 const native = existsSync('.runtime/vision') && process.platform === 'darwin'
-const yolo = native && existsSync('.runtime/Detector.mlmodelc')
+// Model files can be overridden with environment variables (see README); the
+// native workers inherit this environment.
+const yolo = native && existsSync(process.env.DETECTOR_MLMODELC || '.runtime/Detector.mlmodelc')
+const known = { 'rt.onnx': 'RT-DETR R18', 'clip-vision.onnx': 'CLIP ViT-B/32' }
+const modelName = (file, fallback) =>
+  known[file] || (file ? file.replace(/\.[a-z]+$/i, '') : fallback)
+const engines = {
+  detector: modelName(basename(process.env.RTDETR_ONNX || 'models/rt.onnx')),
+  clip: modelName(basename(process.env.CLIP_VISION_ONNX || 'models/clip-vision.onnx')),
+  yolo: yolo ? 'YOLOv3 FP16 (Core ML)' : null,
+}
 const kit =
   existsSync('guide-server.mjs') && existsSync('清单.json') ? await import('./guide-server.mjs') : null
 const workers = new Set()
@@ -78,12 +102,92 @@ function engine(binary) {
           fail(e)
         },
       })
-      proc.stdin.write(mode + data.toString('base64') + '\n')
+      proc.stdin.write(mode + (typeof data === 'string' ? data : data.toString('base64')) + '\n')
     }).finally(() => backlog--)
   }
 }
 const vision = engine('.runtime/vision'),
   plus = engine('.runtime/plus')
+// #07/#09 appearance index: CLIP image embeddings of the whole frame and of
+// detected people and objects (tight crops, any detector label, score >= 0.3),
+// computed by the local worker. They are returned only to this loopback page,
+// which keeps them in its own IndexedDB; nothing is sent to an external service.
+async function embed(raw, combined, detected) {
+  const iou = (a, b) => overlap(a, b)
+  const picked = []
+  for (const o of [...combined, ...fuse({ objects: detected }, 0.3)]
+    .filter((o) => o.score >= 0.3 && o.rect[2] > 0.008 && o.rect[3] > 0.012)
+    .sort((a, b) => b.score - a.score))
+    if (!picked.some((p) => iou(p, o) > 0.7)) picked.push(o)
+  picked.sort((a, b) => b.score * b.rect[2] * b.rect[3] - a.score * a.rect[2] * a.rect[3])
+  const crops = picked.slice(0, 16).map(({ label, score, rect }) => ({ label, score, rect }))
+  const rects = [[0, 0, 1, 1], ...crops.map((c) => c.rect)].map((r) =>
+    r.map((v) => Math.round(v * 1e4) / 1e4),
+  )
+  const { embeds } = await plus(JSON.stringify(rects) + ' ' + raw.toString('base64'), 'E')
+  return {
+    embedding: embeds[0]?.length === 512 ? embeds[0] : null,
+    crops: crops
+      .map((c, i) => ({ ...c, vec: embeds[i + 1] }))
+      .filter((c) => c.vec?.length === 512),
+  }
+}
+async function encodeTexts(texts) {
+  if (!native) return null
+  const { texts: vectors } = await plus(
+    Buffer.from(JSON.stringify(texts.map(tokens))).toString('base64'),
+    'T',
+  )
+  return vectors
+}
+// #09: SAIG reads the sentence (text only) and writes a JSON plan plus English
+// CLIP prompts; the local CLIP text encoder turns those prompts into vectors.
+const understood = new Map(),
+  asking = new Map()
+function understand(q) {
+  const hit = understood.get(q)
+  if (hit && (hit.source === 'saig' || Date.now() - hit.at < 60000)) return hit
+  // The same sentence asked twice at once shares one SAIG call.
+  if (!asking.has(q)) asking.set(q, ask(q).finally(() => asking.delete(q)))
+  return asking.get(q)
+}
+async function ask(q) {
+  let out
+  try {
+    if (!saig) throw Error('未配置 SAIG')
+    const plan = await parseQuery(q, chat)
+    const { texts, index } = planTexts(plan)
+    const vectors = await encodeTexts(texts)
+    out = { source: 'saig', model: plan.model, plan, index, vectors, at: Date.now() }
+  } catch (e) {
+    out = { source: 'rule', reason: String(e.message || '解析失败').slice(0, 60), at: Date.now() }
+  }
+  if (understood.size > 200) understood.delete(understood.keys().next().value)
+  understood.set(q, out)
+  return out
+}
+// #10: deterministic counts go to SAIG (numbers and category names only); the
+// narrative is kept only if every number in it matches the counts.
+const narratives = new Map()
+async function narrative(stats) {
+  const key = JSON.stringify(stats),
+    hit = narratives.get(key)
+  if (hit && (hit.source === 'saig' || !saig || Date.now() - hit.at < 60000)) return { ...hit, stats }
+  let out = { source: 'template', text: templateNarrative(stats) }
+  if (!saig) out.reason = '未配置 SAIG'
+  else
+    try {
+      const { text, model } = await narrate(stats, chat)
+      const check = checkNarrative(text, stats)
+      if (check.ok) out = { source: 'saig', model, text }
+      else out.reason = 'SAIG 叙述未通过数字核对：' + check.reason
+    } catch (e) {
+      out.reason = String(e.message || 'SAIG 失败').slice(0, 60)
+    }
+  if (narratives.size > 100) narratives.delete(narratives.keys().next().value)
+  narratives.set(key, { ...out, at: Date.now() })
+  return { ...out, stats }
+}
 const streams = new Set()
 const stats = { done: 0, failed: 0, busy: 0, recent: [], ready: false }
 const publish = (changed = false) => {
@@ -121,7 +225,17 @@ async function analyze(raw, mode, tile = false) {
       if (mode === '2' && x.label === 'person') return x.score >= 0.5
       return mode !== '6' || x.label === 'knife' || x.score >= 0.35
     })
+    for (const o of objects) o.source ||= engines.detector
     const combined = rescue(mode, objects, a)
+    for (const o of extras) o.source ||= o.label === 'largeRectangle' ? 'Apple Vision' : 'Vision/CoreML'
+    const index =
+      mode === '7' || mode === '9' ? await embed(raw, combined, b.objects).catch(() => null) : null
+    const embedding = index?.embedding
+    const used = new Set([...combined, ...extras].map((o) => o.source))
+    if ('01234568'.includes(mode)) used.add('Apple Vision')
+    if (a.detector) used.add(engines.yolo || 'YOLOv3 (Core ML)')
+    if (Object.keys(b.concepts || {}).length || embedding) used.add(engines.clip)
+    used.add(engines.detector)
     const elapsed = Math.round(performance.now() - start)
     stats.ready = true
     if (mode !== '0') {
@@ -131,11 +245,12 @@ async function analyze(raw, mode, tile = false) {
     return {
       ...a,
       elapsed,
-      model: 'RT-DETR R18',
+      model: [...used].join(' + '),
       people: [],
       objects: [...combined, ...extras],
       concepts: b.concepts,
-      ...(mode === '3' ? {regions:b.regions || []} : {}),
+      ...(index ? { embedding: index.embedding, crops: index.crops } : {}),
+      ...(mode === '3' || mode === '8' ? { regions: b.regions || [] } : {}),
       proposals: portable
         ? {
             objects: b.objects.filter((x) => x.label === 'person'),
@@ -237,6 +352,8 @@ const server = http.createServer(async (req, res) => {
           classroom: process.env.CLASSROOM === '1',
           version: 2,
           detector: native && existsSync('.runtime/plus'),
+          engines,
+          saig: saig ? { model: saig.model, calls: chat.calls() } : null,
         })
       }
       if (path.startsWith('/api/image/')) {
@@ -270,6 +387,8 @@ const server = http.createServer(async (req, res) => {
     }
     const raw = Buffer.concat(parts)
     if (path === '/api/analyze') {
+      // Empty POST: the page checks it is talking to this Mac, not the hosted demo (503).
+      if (!raw.length) return reply(200, { local: true })
       const mode = url.searchParams.get('mode')
       if (!/^[0-9]$/.test(mode) || raw[0] !== 255 || raw[1] !== 216) throw Error('仅支持 JPEG 输入')
       return reply(200, await analyze(raw, mode, url.searchParams.get('tile') === '1'))
@@ -351,6 +470,25 @@ const server = http.createServer(async (req, res) => {
       }
       publish(true)
       return reply(200, row)
+    }
+    if (path === '/api/query') {
+      const q = String(x.q || '')
+        .trim()
+        .slice(0, 200)
+      if (!q) throw Error('请输入查询')
+      const { at, ...out } = await understand(q)
+      return reply(200, out)
+    }
+    if (path === '/api/report') {
+      const day = String(x.day || '')
+      if (!/^\d{4}-\d\d-\d\d$/.test(day)) throw Error('日期无效')
+      const demo = x.demo === true
+      const rows = db
+        .prepare('SELECT record FROM events WHERE demo=?')
+        .all(demo ? 1 : 0)
+        .map((r) => JSON.parse(r.record))
+        .filter((r) => !demo || r.version === 2)
+      return reply(200, await narrative(reportStats(rows, day)))
     }
     if (path === '/api/update') {
       let row = JSON.parse(get.get(x.id).record)

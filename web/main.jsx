@@ -15,7 +15,7 @@ import {
   Check,
   FileText,
 } from 'lucide-react'
-import { api, photo, crop } from './media.mjs'
+import { api, photo, crop, hostedOnly, localOnlyText } from './media.mjs'
 import { Board, Report } from './dashboard'
 import { Btn, Modal, Select, useLocal, Picture } from './ui'
 import { stamp, pad, names, places } from './records.mjs'
@@ -211,7 +211,11 @@ function App() {
     [selection, setSelection] = useState(''),
     [modal, open] = useState(null),
     [toast, notify] = useState(''),
-    [full, fill] = useState(false)
+    [full, fill] = useState(false),
+    [online, setOnline] = useState(false)
+  useEffect(() => {
+    hostedOnly().then(setOnline)
+  }, [])
   const replay = m === 'replay'
   const materials = typeof m === 'string' && !replay
   const topic = materials ? Number(m.slice(-2)) : replay ? 10 : m || 10
@@ -352,7 +356,9 @@ function App() {
     tell,
     nav,
     lastBatch,
-    native: data.native,
+    native: data.native && !online,
+    online,
+    saig: data.saig,
     detector: data.detector,
     submit: (o) => open({ type: 'submit', module: m, ...o }),
   }
@@ -382,7 +388,7 @@ function App() {
         <div className="topright">
           <button className="local" onClick={() => open({ type: 'settings' })}>
             <ShieldCheck size={16} />
-            本地离线
+            {online ? '线上演示' : data.saig ? '图片不出本机' : '本地离线'}
           </button>
           <Btn icon={Settings2} title="运行与数据设置" onClick={() => open({ type: 'settings' })} />
           {document.fullscreenEnabled && (
@@ -432,11 +438,13 @@ function App() {
                 />
               ) : (
                 <span className="status">
-                  {live.ready && live.connected
-                    ? 'RT-DETR · CLIP'
-                    : live.connected
-                      ? '本机引擎预热中'
-                      : '连接中'}
+                  {online
+                    ? localOnlyText
+                    : live.ready && live.connected
+                      ? [data.engines?.detector, data.engines?.clip].filter(Boolean).join(' · ')
+                      : live.connected
+                        ? '本机引擎预热中'
+                        : '连接中'}
                 </span>
               )}
               {m === 0 && (
@@ -477,6 +485,7 @@ function App() {
                 key={String(demo)}
                 rows={rows}
                 demo={demo}
+                online={online}
                 select={(r) => {
                   setSelection(r.id)
                   nav(0, true)
@@ -502,11 +511,13 @@ function App() {
         </span>
         <span>
           <i className={'live' + (live.connected ? '' : ' offline')} />
-          {live.connected
-            ? live.busy
-              ? '本机推理中 · ' + live.busy
-              : '本地服务已连接'
-            : '本地服务重连中'}
+          {online
+            ? '线上演示版 · 识别' + localOnlyText
+            : live.connected
+              ? live.busy
+                ? '本机推理中 · ' + live.busy
+                : '本地服务已连接'
+              : '本地服务重连中'}
         </span>
       </footer>
       {modal?.type === 'validation' && <Validation close={() => open(null)} />}
@@ -534,12 +545,18 @@ function App() {
             <p>
               Apple Vision：{data.native ? '已连接' : '未启用'}
               <br />
-              RT-DETR R18 · CLIP B/32{data.yolo ? ' · YOLOv3 FP16' : ''}：
-              {live.ready ? '预热完成' : '待推理'}
+              {[data.engines?.detector, data.engines?.clip, data.engines?.yolo]
+                .filter(Boolean)
+                .join(' · ') || '本机模型'}
+              ：{online ? localOnlyText : live.ready ? '预热完成' : '待推理'}
+              <br />
+              SAIG 文本模型：
+              {data.saig ? data.saig.model + ' · 仅处理 #09 查询句与 #10 统计数字' : '未配置 · 使用规则解析与模板'}
             </p>
             <p>
               所有赛题共用本工作台，内置合成分镜与导入图片均在本机分析，#08
-              仍需手动启用。合成图不计入验收，合成记录与本地记录分开统计。导入图片只交给本机回环服务分析。提交复核后，截图与记录保存在本机数据库；检索图库仅在本浏览器保存。请勿导入真实监控图片。
+              仍需手动启用。合成图不计入验收，合成记录与本地记录分开统计。导入图片只交给本机回环服务分析，图片和外观嵌入不发给任何外部服务。#09
+              查询句和 #10 日报统计数字（只有文字）由本机服务转交 SAIG 文本模型。提交复核后，截图与记录保存在本机数据库；检索图库和外观嵌入仅在本浏览器保存。请勿导入真实监控图片。
             </p>
             <p>街区地图为合成示意，不提供地理定位。时间与密度指标需要连续图片和区域标定。</p>
           </div>

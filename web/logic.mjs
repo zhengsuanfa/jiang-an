@@ -1,4 +1,5 @@
 import { fallEvidence, postures } from './fall.mjs'
+import { conflict as CF, knife as K, cover as CV } from './tuning.mjs'
 export const area = [
   [0.27, 0.51],
   [0.69, 0.56],
@@ -198,7 +199,7 @@ export function conflict(f) {
   return (
     contact &&
     margin(f, 'fight', ['hug', 'dance', 'perform', 'play', 'walk', 'sports']) >
-      (f.reachPairs > 0 ? 0.003 : 0.016)
+      (f.reachPairs > 0 ? CF.marginReach : CF.marginClose)
   )
 }
 export function closePair(boxes) {
@@ -211,6 +212,28 @@ export function closePair(boxes) {
           Math.abs(y + h - b - d) < 0.25 * Math.max(h, d),
       ),
   )
+}
+function iou(a, b) {
+  const [x, y, w, h] = a,
+    [l, t, u, v] = b
+  const inter =
+    Math.max(0, Math.min(x + w, l + u) - Math.max(x, l)) *
+    Math.max(0, Math.min(y + h, t + v) - Math.max(y, t))
+  return inter / (w * h + u * v - inter || 1)
+}
+const parcelNegatives = ['walk', 'suitcase', 'backpack', 'fullMask', 'medical']
+// #08 bulky parcel: no colour rule. A person box with the proportion of someone
+// carrying a bulky item, plus CLIP parcel semantics on the whole frame and on
+// that person's own crop (regions from the native worker).
+export function parcelCues(r) {
+  if (!(margin(r, 'parcel', parcelNegatives) > CV.parcelMargin)) return []
+  const aspect = r.aspect || r.imageAspect || 1
+  return (r.boxes || []).filter(({ rect }) => {
+    const [, , w, h] = rect
+    if (h < CV.parcelHeight || (w * aspect) / h < CV.parcelWidthRatio) return false
+    const near = r.regions?.find((g) => iou(g.rect, rect) > CV.parcelRegionIoU)
+    return !!near && margin(near, 'parcel', parcelNegatives) > CV.parcelRegionMargin
+  })
 }
 function containment(a, b) {
   const [x, y, w, h] = a.rect,
@@ -485,23 +508,28 @@ export function reportFrame(m, frames, cfg, idx) {
           // A highly confident crop of a narrow fragment is not sufficient
           // if the global comparison strongly favours a benign object.
           !(
-            margin(r, 'knife', ['food', 'stick', 'fan', 'umbrella']) < -0.045 &&
-            !(r.labels?.knife >= 0.35) &&
+            margin(r, 'knife', ['food', 'stick', 'fan', 'umbrella']) < K.benignMargin &&
+            !(r.labels?.knife >= K.visionLabel) &&
             !r.objects.some(
-              (o) => o !== b && o.label === 'knife' && o.score >= 0.5 && containment(b, o) > 0.55,
+              (o) =>
+                o !== b &&
+                o.label === 'knife' &&
+                o.score >= K.supportScore &&
+                containment(b, o) > K.supportContainment,
             )
           ) &&
           !(
-            b.score < 0.85 &&
+            b.score < K.confusedScore &&
             r.objects.some(
               (o) =>
                 ['umbrella', 'scissors', 'baseball bat', 'tennis racket'].includes(o.label) &&
                 o.score > b.score &&
-                containment(o, b) > 0.75,
+                containment(o, b) > K.confusedContainment,
             ) &&
-            margin(r, 'knife', ['food', 'stick', 'fan', 'umbrella']) < 0.025
+            margin(r, 'knife', ['food', 'stick', 'fan', 'umbrella']) < K.confusedMargin
           ) &&
-          (b.score >= 0.6 || margin(r, 'knife', ['food', 'stick', 'fan', 'umbrella']) >= -0.02),
+          (b.score >= K.strongScore ||
+            margin(r, 'knife', ['food', 'stick', 'fan', 'umbrella']) >= K.weakMargin),
       )
       .sort((a, b) => b.score - a.score)
       .filter(
@@ -537,35 +565,34 @@ export function reportFrame(m, frames, cfg, idx) {
     ]
     hint = '通用物品模型不判断管制属性。请比对雨伞、自拍杆、长面包和折扇。'
   } else if (m === 8) {
-    const shape = (r.shapes || []).filter(({ rect: [x, y, w, h] }) =>
-      r.boxes.some(
-        ({ rect: [l, t, a, b] }) =>
-          Math.abs(x + w / 2 - l - a / 2) < (a + w) / 2 &&
-          t + b > y &&
-          t < y + h + b * 0.3 &&
-          h > b * 0.25,
-      ),
+    // Apple Vision rectangles near a person are shown as supporting cues only.
+    const large = r.objects.filter(
+      (o) =>
+        o.label === 'largeRectangle' &&
+        r.boxes.some(
+          (b) =>
+            dist(center(b), center(o)) < CV.rectDistance &&
+            o.rect[2] * o.rect[3] > CV.rectArea * b.rect[2] * b.rect[3],
+        ),
     )
-    const large = r.objects.filter((o) => o.label === 'largeRectangle')
-    obs.boxes = [...large, ...shape].map((b) => ({ ...b, name: '矩形线索', color: cyan }))
     const allowed = (f) => cfg.enabled && inWindow(f.time.slice(0, 5), cfg.start, cfg.end)
     const mask = (f) =>
       allowed(f) &&
       f.boxes?.length === 1 &&
-      margin(f, 'fullMask', ['medical', 'walk', 'dance']) > 0.021 &&
-      (f.concepts.fullMask > 0.235 || f.labels.mask > 0.35)
+      margin(f, 'fullMask', ['medical', 'walk', 'dance']) > CV.maskMargin &&
+      (f.concepts.fullMask > CV.maskConcept || f.labels.mask > CV.maskLabel)
         ? f.boxes
         : []
-    const dur = sustained(span, mask, 15)
-    const box =
-      margin(r, 'parcel', ['walk', 'suitcase', 'backpack', 'fullMask', 'medical']) > 0.018 &&
-      obs.boxes.some((o) =>
-        r.boxes.some(
-          (b) =>
-            dist(center(b), center(o)) < 0.35 && o.rect[2] * o.rect[3] > 0.32 * b.rect[2] * b.rect[3],
-        ),
-      )
-    if (!box) obs.boxes = mask(r).map((b) => ({ ...b, name: '遮挡线索 · 待核', color: orange }))
+    const dur = sustained(span, mask, CV.maskGap)
+    const carriers = parcelCues(r)
+    const box = carriers.length > 0
+    obs.boxes = box
+      ? [
+          ...carriers.map((b) => ({ ...b, name: '包裹线索 · 待核', color: orange })),
+          ...large.map((b) => ({ ...b, name: '矩形线索', color: cyan })),
+        ]
+      : mask(r).map((b) => ({ ...b, name: '遮挡线索 · 待核', color: orange }))
+    if (!obs.boxes.length) obs.boxes = large.map((b) => ({ ...b, name: '矩形线索', color: cyan }))
     block = !allowed(r)
     flag = !block && (box || dur >= cfg.stay)
     title = block
@@ -574,16 +601,18 @@ export function reportFrame(m, frames, cfg, idx) {
         ? box
           ? '大件包裹待复核'
           : '持续遮挡待复核'
-        : shape.length
-          ? '矩形线索 · 非模型命中'
+        : large.length
+          ? '矩形线索 · 未达包裹语义'
           : '无持续遮挡或包裹线索'
     stats = [
       ['全遮挡线索', mask(r).length ? '有' : '无'],
       ['持续时间', span.length > 1 ? dur + ' 秒' : '—'],
-      ['包裹线索', box ? '有' : shape.length ? '仅形状' : '无'],
+      ['包裹线索', box ? '有' : large.length ? '仅矩形' : '无'],
     ]
     hint =
-      '全遮挡仅在单人同位置连续图片上筛查，间隔 ≤15 秒。大件须同时满足近身比例和包裹语义。普通口罩、帽子和服装不作为提示依据。'
+      '全遮挡仅在单人同位置连续图片上筛查，间隔 ≤' +
+      CV.maskGap +
+      ' 秒。大件包裹须同时满足人体框比例与 CLIP 包裹语义（全图与该人区域）。普通口罩、帽子和服装不作为提示依据。'
   }
   detail = stats.map(([a, b]) => a + ' ' + b).join(' · ')
   return { obs, title, stats, hint, values, pred, flag, detail, block }

@@ -35,9 +35,20 @@ import {
   ChevronsUpDown,
 } from 'lucide-react'
 import { Tag, Picture, Caption, Select, Btn, icons, Modal } from './ui'
-import { names, states, counts, pad, markers, dayReport, csv, stamp } from './records.mjs'
+import {
+  names,
+  states,
+  counts,
+  pad,
+  markers,
+  dayReport,
+  csv,
+  stamp,
+  reportStats,
+  templateNarrative,
+} from './records.mjs'
 
-import { download } from './media.mjs'
+import { download, api, localOnlyText } from './media.mjs'
 const filters = [['all', '全部来源'], ...names.slice(1).map((s, i) => [i + 1, pad(i + 1) + ' ' + s])]
 const statusOptions = [['all', '全部状态'], ...states.map((s, i) => [i, s])]
 const grades = ['#ffad53', '#48cdff', '#48e6bc', '#95a8c1']
@@ -671,7 +682,39 @@ export function Empty({ text }) {
     </div>
   )
 }
-export function Report({ rows, select, demo }) {
+// #10 narrative: the local server sends only the day's counts to SAIG and keeps
+// the text only if its numbers match; otherwise it returns the template.
+function Narrative({ rows, day, demo, online }) {
+  const local = useMemo(() => reportStats(rows, day), [rows, day])
+  const key = JSON.stringify(local)
+  const [text, setText] = useState(null)
+  useEffect(() => {
+    let live = true
+    setText(null)
+    if (online) {
+      setText({ source: 'template', text: templateNarrative(local), reason: localOnlyText })
+      return
+    }
+    api('report', { day, demo })
+      .then((x) => live && setText(x))
+      .catch((e) => live && setText({ source: 'template', text: templateNarrative(local), reason: e.message }))
+    return () => {
+      live = false
+    }
+  }, [key, demo, online])
+  return (
+    <div className="narrative">
+      <span
+        className={'parse-tag ' + (text?.source === 'saig' ? 'model' : 'rule')}
+        title={text?.reason || ''}
+      >
+        {!text ? '撰写中…' : text.source === 'saig' ? 'SAIG 撰写 · ' + text.model : '模板'}
+      </span>
+      <p>{text ? text.text : templateNarrative(local)}</p>
+    </div>
+  )
+}
+export function Report({ rows, select, demo, online }) {
   const [day, daySet] = useState(rows[0]?.date.slice(0, 10) || stamp().slice(0, 10))
   const events = dayReport(rows, day),
     fresh = events.filter((r) => r.date.startsWith(day)),
@@ -718,6 +761,7 @@ export function Report({ rows, select, demo }) {
           当日新增 {fresh.length} 条，另有 {events.length - fresh.length}{' '}
           条跨日记录。以下为当日新增提示的当前状态。
         </p>
+        <Narrative rows={rows} day={day} demo={demo} online={online} />
         <div className="reportstats">
           {states.map((s, i) => (
             <div key={s} style={{ '--tone': grades[i] }}>

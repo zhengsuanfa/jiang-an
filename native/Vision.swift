@@ -3,6 +3,10 @@ import Vision
 import ImageIO
 import CoreML
 
+// Model files can be overridden with environment variables (defaults built by build.mjs).
+let env=ProcessInfo.processInfo.environment
+let detectorPath=env["DETECTOR_MLMODELC"].flatMap{$0.isEmpty ? nil : $0} ?? ".runtime/Detector.mlmodelc"
+let yoloPath=env["YOLO_MLMODEL"].flatMap{$0.isEmpty ? nil : $0} ?? "models/YOLOv3FP16.mlmodel"
 // All coordinates normalized, with origin at the upper left. No identities or facial landmarks.
 struct Box: Codable {
     let label: String
@@ -130,7 +134,7 @@ func measure(_ raw:Data, mode:String="0") throws -> Result {
             result.labels[item.identifier]=item.confidence
         }
     }
-    let modelURL=URL(fileURLWithPath:".runtime/Detector.mlmodelc")
+    let modelURL=URL(fileURLWithPath:detectorPath)
     if FileManager.default.fileExists(atPath:modelURL.path) {
         if loaded == nil { loaded=try VNCoreMLModel(for: MLModel(contentsOf:modelURL)) }
         guard let model=loaded else {throw NSError(domain:"model",code:4)}
@@ -258,8 +262,8 @@ func measure(_ raw:Data, mode:String="0") throws -> Result {
     return result
 }
 if CommandLine.arguments.contains("--compile") {
-    let tmp=try MLModel.compileModel(at:URL(fileURLWithPath:"models/YOLOv3FP16.mlmodel"))
-    try FileManager.default.copyItem(at:tmp,to:URL(fileURLWithPath:".runtime/Detector.mlmodelc"))
+    let tmp=try MLModel.compileModel(at:URL(fileURLWithPath:yoloPath))
+    try FileManager.default.copyItem(at:tmp,to:URL(fileURLWithPath:detectorPath))
 } else if CommandLine.arguments.contains("--worker") {
     while let line=readLine() {
         autoreleasepool {

@@ -10,7 +10,7 @@
     "build": "node build.mjs",
     "start": "node server.mjs",
     "dev": "npm run build && npm start",
-    "test": "node --test tests/logic.test.mjs",
+    "test": "node --test tests/logic.test.mjs tests/saig.test.mjs",
     "replay:build": "node eval/replay.mjs",
     "test:replay": "node tests/replay.mjs",
     "test:ui": "node tests/browser.mjs",

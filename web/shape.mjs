@@ -1,5 +1,8 @@
-// Coarse shape proposals only. No classifier score, automatic decision or identity.
-export function proposals(pixels, w, h, mode) {
+// #06 only: coarse elongated-shape proposals shown next to the knife detector as
+// a display aid. They never raise a flag. (#08 no longer uses any colour mask;
+// parcels are judged by the person box proportion and CLIP semantics.)
+export function proposals(pixels, w, h, mode = 6) {
+  if (mode !== 6) return []
   const mask = new Uint8Array(w * h),
     gray = new Uint8Array(w * h)
   for (let i = 0; i < mask.length; i++) {
@@ -10,18 +13,7 @@ export function proposals(pixels, w, h, mode) {
       hi = Math.max(r, g, b),
       lo = Math.min(r, g, b)
     gray[i] = (r * 3 + g * 6 + b) / 10
-    mask[i] =
-      mode === 6
-        ? Number(gray[i] > 105 && hi - lo < 37)
-        : Number(
-            r > 90 &&
-              r > g * 1.05 &&
-              r < g * 1.32 &&
-              g > b * 1.045 &&
-              g > 60 &&
-              r - b > 23 &&
-              r - b < 155,
-          )
+    mask[i] = Number(gray[i] > 105 && hi - lo < 37)
   }
   const todo = new Int32Array(w * h),
     out = []
@@ -58,7 +50,7 @@ export function proposals(pixels, w, h, mode) {
         if (
           !mask[j] ||
           Math.abs((j % w) - x) > 1 ||
-          Math.abs(gray[i] - gray[j]) > (mode === 6 ? 26 : 30)
+          Math.abs(gray[i] - gray[j]) > 26
         )
           continue
         mask[j] = 0
@@ -66,13 +58,9 @@ export function proposals(pixels, w, h, mode) {
       }
     }
     const W = x1 - x0 + 1,
-      H = y1 - y0 + 1,
-      fill = n / (W * H)
-    if (n < 0.001 * w * h || x0 === 0 || x1 === w - 1 || (mode === 6 && y0 === 0) || y1 === h - 1)
-      continue
-    if (mode === 8) {
-      if (n < 0.072 * w * h || W / H < 0.5 || W / H > 2.4 || fill < 0.53 || H < h * 0.25) continue
-    } else {
+      H = y1 - y0 + 1
+    if (n < 0.001 * w * h || x0 === 0 || x1 === w - 1 || y0 === 0 || y1 === h - 1) continue
+    {
       const a = sxx / n - (sx / n) ** 2,
         b = syy / n - (sy / n) ** 2,
         c = sxy / n - (sx / n) * (sy / n),
@@ -105,7 +93,7 @@ export function proposals(pixels, w, h, mode) {
     }
     out.push({
       rect: [x0 / w, y0 / h, W / w, H / h],
-      label: mode === 6 ? 'elongated' : 'parcelShape',
+      label: 'elongated',
       area: n,
     })
   }

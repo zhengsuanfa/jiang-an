@@ -35,7 +35,16 @@ import {
   attachments,
 } from './lesson.mjs'
 import { places, pad, stamp } from './records.mjs'
-import { loadFile, photo, crop, download, jpeg, render } from './media.mjs'
+import {
+  loadFile,
+  photo,
+  crop,
+  download,
+  jpeg,
+  render,
+  hostedOnly,
+  localOnlyText,
+} from './media.mjs'
 import { normalConfig, reportFrame, validPoly, foot, timeOf, inWindow, inside } from './logic.mjs'
 const titles = [
   '',
@@ -186,10 +195,13 @@ function Chart({ values, pred }) {
     </div>
   )
 }
-function Num({ name, value, min = 1, max = 10000, step = 1, set }) {
+function Num({ name, value, min = 1, max = 10000, step = 1, set, note }) {
   return (
     <label className="field">
-      <span>{name}</span>
+      <span>
+        {name}
+        {note && <small className="preset-note">{note}</small>}
+      </span>
       <input
         aria-label={typeof name === 'string' ? name : undefined}
         type="number"
@@ -210,10 +222,30 @@ function Toggle({ name, value, set }) {
     </label>
   )
 }
+// Demo presets (web/lesson.mjs demoConfig) differ from the defaults
+// (normalConfig) only to fit the synthetic storyboards; say so next to the value.
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+function presetNote(m, c, key) {
+  const demo = demoConfig(m)[key],
+    base = normalConfig[m]?.[key]
+  if (demo === undefined || same(demo, base) || !same(c[key], demo)) return null
+  const shown = Array.isArray(base) ? (base.length ? '通用区域' : '无') : base
+  return '演示预设（默认值 ' + shown + '）'
+}
 function Setup({ m, c, save, tell }) {
   function field(key, name, min, max, step) {
-    return <Num {...{ name, min, max, step }} value={c[key]} set={(v) => save({ ...c, [key]: v })} />
+    return (
+      <Num
+        {...{ name, min, max, step }}
+        note={presetNote(m, c, key)}
+        value={c[key]}
+        set={(v) => save({ ...c, [key]: v })}
+      />
+    )
   }
+  const zones = Object.keys(polys)
+    .map((k) => presetNote(m, c, k) && polys[k] + '：' + presetNote(m, c, k))
+    .filter(Boolean)
   const toggle = (key, name) => (
     <Toggle
       name={name}
@@ -229,6 +261,11 @@ function Setup({ m, c, save, tell }) {
   )
   return (
     <div className="params">
+      {zones.map((z) => (
+        <small key={z} className="preset-note">
+          {z}
+        </small>
+      ))}
       {m === 1 && (
         <>
           {field('meters', '标定面积 (㎡)', 1, 100000, 0.1)}
@@ -321,7 +358,7 @@ function previousCountSettings() {
   } catch {}
   return null
 }
-export default function Analyze({ m, tell, submit, native, lastBatch }) {
+export default function Analyze({ m, tell, submit, native, lastBatch, online }) {
   const [stored, store] = useLocal('rules-v5-' + m, m === 1 ? previousCountSettings() : null)
   const cached = m === 8 ? null : lastBatch.current?.m === m ? lastBatch.current : null
   const [conf, save] = useState(() => ({
@@ -364,12 +401,15 @@ export default function Analyze({ m, tell, submit, native, lastBatch }) {
   }, [])
   useEffect(() => {
     if (cached) restoreBatch(cached)
-    else if (m !== 8) {
-      autoLoading.current = true
-      loadClass(m).finally(() => {
-        autoLoading.current = false
+    else if (m !== 8)
+      // The hosted demo cannot run inference: keep the static example instead.
+      hostedOnly().then((hosted) => {
+        if (hosted || stop.current) return
+        autoLoading.current = true
+        loadClass(m).finally(() => {
+          autoLoading.current = false
+        })
       })
-    }
   }, [])
   useEffect(() => {
     if (mode !== 'local' || !batch || prog || m === 8) return
@@ -818,7 +858,7 @@ export default function Analyze({ m, tell, submit, native, lastBatch }) {
                 {!effective && (
                   <Select
                     aria-label="分析素材"
-                    disabled={!!prog}
+                    disabled={!!prog || online}
                     value={
                       mode === 'local'
                         ? 'local'
@@ -845,18 +885,21 @@ export default function Analyze({ m, tell, submit, native, lastBatch }) {
                 {[3, 4, 6, 8].includes(m) && !effective && (
                   <Btn
                     onClick={() => loadClass(String(caseKey).startsWith('control') ? m : 'control-' + m)}
-                    disabled={!!prog}
+                    disabled={!!prog || online}
                   >
                     {String(caseKey).startsWith('control') ? '回到分镜' : '正常对照'}
                   </Btn>
                 )}
                 {m === 8 && (
-                  <Btn onClick={temporary} className="primary">
+                  <Btn onClick={temporary} className="primary" disabled={online}>
                     {conf.enabled ? '关闭提示' : '手动开启 15 分钟'}
                   </Btn>
                 )}
                 {m === 8 && !effective && (
-                  <Btn disabled={!!prog} onClick={() => loadClass(caseKey === 'parcel' ? 8 : 'parcel')}>
+                  <Btn
+                    disabled={!!prog || online}
+                    onClick={() => loadClass(caseKey === 'parcel' ? 8 : 'parcel')}
+                  >
                     {caseKey === 'parcel' ? '持续遮挡' : '大件包裹'}
                   </Btn>
                 )}
@@ -871,7 +914,7 @@ export default function Analyze({ m, tell, submit, native, lastBatch }) {
                   multiple
                   onFiles={choose}
                 >
-                  导入图片
+                  {online ? localOnlyText : '导入图片'}
                 </FileBtn>
               </div>
             }

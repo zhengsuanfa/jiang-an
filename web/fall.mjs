@@ -1,3 +1,4 @@
+import { fall as F } from './tuning.mjs'
 // #03: anonymous, per-frame posture cues. No names, face landmarks or appearance IDs.
 // Similarities are uncalibrated; don't present them as probabilities.
 const area = ([, , w, h]) => w * h
@@ -55,47 +56,61 @@ function personEvidence(person, pose, frame, multi) {
   const s = semantics(frame.concepts, near?.concepts, multi)
   const objects = frame.objects || []
   const overlaps = (names, part) =>
-    objects.some((o) => names.includes(o.label) && o.score >= 0.4 && smallerOverlap(part, o.rect) > 0.3)
+    objects.some(
+      (o) => names.includes(o.label) && o.score >= F.objectScore && smallerOverlap(part, o.rect) > F.seatOverlap,
+    )
   const seat = overlaps(['bench', 'chair', 'couch'], [x, y + h * 0.48, w, h * 0.36])
   const device = overlaps(['cell phone'], [x, y, w, h * 0.53])
-  const supine = g.tilt < 32 && (g.footDrop === undefined || Math.abs(g.footDrop) < 0.9)
-  const vertical = g.tilt > 57 && g.footDrop > 0.65
+  const supine =
+    g.tilt < F.supineTilt && (g.footDrop === undefined || Math.abs(g.footDrop) < F.supineFootDrop)
+  const vertical = g.tilt > F.verticalTilt && g.footDrop > F.verticalFootDrop
   // Looking straight at the camera, projected knee angles can be nearly
   // straight in a squat. Cross-check hip height against knees and ankles.
-  const tucked = g.footDrop > 0 && g.footDrop < 0.85 && g.kneeDrop < 0.16 && g.tilt > 40
-  const folded = tucked || (g.knee < 85 && (g.kneeDrop < 0.2 || g.footDrop < 0.85))
-  const reaches = g.handFoot < 0.7 && g.handHigh < -0.6
-  const bentOver = g.tilt < 50 && g.footDrop > 0.8 && (g.hip < 110 || reaches)
-  const camera = g.handHigh > -0.32 && (folded || g.knee < 112 || device)
-  const stretched = g.hip > 127 && (g.knee === undefined || g.knee > 113)
-  const wide = ratio > 2.05
+  const tucked =
+    g.footDrop > 0 &&
+    g.footDrop < F.tuckedFootDrop &&
+    g.kneeDrop < F.tuckedKneeDrop &&
+    g.tilt > F.tuckedTilt
+  const folded =
+    tucked ||
+    (g.knee < F.foldedKnee && (g.kneeDrop < F.foldedKneeDrop || g.footDrop < F.foldedFootDrop))
+  const reaches = g.handFoot < F.reachHandFoot && g.handHigh < F.reachHandHigh
+  const bentOver =
+    g.tilt < F.bentTilt && g.footDrop > F.bentFootDrop && (g.hip < F.bentHip || reaches)
+  const camera = g.handHigh > F.cameraHandHigh && (folded || g.knee < F.cameraKnee || device)
+  const stretched = g.hip > F.stretchedHip && (g.knee === undefined || g.knee > F.stretchedKnee)
+  const wide = ratio > F.wideRatio
   const lyingPose = pose?.label === 'horizontal' || (supine && stretched)
   const normalMax = Math.max(s.bend, s.sit, s.walk, s.photoPose, s.squat)
   const gap = s.down - normalMax
   const resting =
     overlaps(['couch', 'bed'], rect) &&
-    ((near?.concepts || frame.concepts)?.reclining ?? 0) > s.down + 0.008
+    ((near?.concepts || frame.concepts)?.reclining ?? 0) > s.down + F.restingMargin
   // Don't allow a high semantic score alone to make a fall. Include diagonal
   // views when the skeleton supports them; use a stricter shape without it.
   // A limb cut by the image boundary or uncertain person box must not
   // qualify on aspect ratio alone. Missing similarities are not a tie.
-  const clipped = x < 0.012 || y < 0.012 || x + w > 0.988 || y + h > 0.988
+  const clipped = x < F.edge || y < F.edge || x + w > 1 - F.edge || y + h > 1 - F.edge
   const shapeReliable =
-    s.down > 0.18 &&
-    (person.score ?? 1) >= (clipped ? 0.7 : 0.5) &&
-    (!clipped || (near && s.down >= normalMax - 0.012))
+    s.down > F.downMin &&
+    (person.score ?? 1) >= (clipped ? F.scoreClipped : F.scoreNormal) &&
+    (!clipped || (near && s.down >= normalMax + F.clippedGap))
   const supported =
     !vertical &&
     !bentOver &&
     !resting &&
     ((lyingPose &&
-      (wide || ratio > 1.12 || (!near && !frame.boxes?.length)) &&
-      (gap > -0.04 || stretched)) ||
+      (wide || ratio > F.lyingRatio || (!near && !frame.boxes?.length)) &&
+      (gap > F.lyingGap || stretched)) ||
       (shapeReliable &&
         wide &&
         !folded &&
-        (gap > -0.018 || (ratio >= 2.8 && gap > -0.038) || (supine && stretched))) ||
-      (ratio > 1.25 && (supine || (g.tilt < 45 && stretched)) && gap > -0.013))
+        (gap > F.wideGap ||
+          (ratio >= F.veryWideRatio && gap > F.veryWideGap) ||
+          (supine && stretched))) ||
+      (ratio > F.diagonalRatio &&
+        (supine || (g.tilt < F.diagonalTilt && stretched)) &&
+        gap > F.diagonalGap))
   let key = 'unknown',
     reason = '动作证据不足，不强制分类'
   if (supported) {
@@ -103,21 +118,25 @@ function personEvidence(person, pose, frame, multi) {
     reason = lyingPose ? '躯干横向，结合肢体与人体框核对' : '宽幅人体框与局部姿态线索'
   } else if (!resting && !wide) {
     const cues = {
-      walk: vertical && g.knee > 137 && g.hip > 128 && !seat ? 0.043 : 0,
+      walk: vertical && g.knee > F.walkKnee && g.hip > F.walkHip && !seat ? F.walkCue : 0,
       sit:
         seat && !folded && !bentOver
-          ? 0.034
-          : g.tilt > 54 && g.kneeDrop < 0.38 && g.footDrop > 0.85
-            ? 0.015
+          ? F.sitCue
+          : g.tilt > F.sitTilt && g.kneeDrop < F.sitKneeDrop && g.footDrop > F.sitFootDrop
+            ? F.sitWeakCue
             : 0,
-      squat: folded && !camera && !bentOver ? 0.027 : 0,
-      bend: (reaches && !folded && g.tilt < 58) || bentOver ? 0.046 : 0,
-      photoPose: camera && s.photoPose >= normalMax - 0.025 ? 0.029 : 0,
+      squat: folded && !camera && !bentOver ? F.squatCue : 0,
+      bend: (reaches && !folded && g.tilt < F.bendTilt) || bentOver ? F.bendCue : 0,
+      photoPose: camera && s.photoPose >= normalMax + F.photoGap ? F.photoCue : 0,
     }
     const ranking = Object.keys(cues).sort((a, b) => s[b] + cues[b] - (s[a] + cues[a]))
     const [a, b] = ranking
     const best = s[a] + cues[a]
-    if (best > 0.18 && best - Math.max(s[b] + cues[b], s.down) > 0.005 && !(a === 'bend' && camera)) {
+    if (
+      best > F.labelMin &&
+      best - Math.max(s[b] + cues[b], s.down) > F.labelMargin &&
+      !(a === 'bend' && camera)
+    ) {
       key = a
       reason =
         cues[a] > 0

@@ -699,3 +699,49 @@
     top: var(--to-y);
   }
 }
+
+/* Which engine produced the text: SAIG model, rule parser or template. */
+.parsed,
+.narrative {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 8px 0 2px;
+}
+.parsed small {
+  color: var(--mute);
+  line-height: 1.5;
+}
+.parse-tag {
+  flex: none;
+  padding: 2px 8px;
+  border: 1px solid #1e4a65;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  color: #69daf9;
+  background: #102b40;
+}
+.parse-tag.rule {
+  color: #ffd27a;
+  border-color: #5a4720;
+  background: #2a2312;
+}
+.narrative p {
+  flex: 1 1 100%;
+  margin: 0;
+  line-height: 1.7;
+}
+.preset-note {
+  display: block;
+  color: #ffd27a;
+  font-size: 0.75rem;
+  font-weight: normal;
+}
+@media print {
+  .parse-tag {
+    color: #000;
+    background: none;
+    border-color: #999;
+  }
+}

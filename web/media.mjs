@@ -13,9 +13,24 @@ export async function api(url, value) {
         }
       : {},
   )
+  if (res.status === 503) throw Error(localOnlyText)
   const x = await res.json()
   if (!res.ok) throw Error(x.error || '无法连接本地服务')
   return x
+}
+export const localOnlyText = '需在 Mac 本机运行'
+// The hosted demo answers every POST with 503 (inference runs only on a Mac).
+// Probe once with an empty body; the local server answers it with 200.
+let hosted = null
+export function hostedOnly() {
+  hosted ||= fetch('/api/analyze', {
+    method: 'POST',
+    headers: { 'X-Jiang-An': '1' },
+    body: '',
+  })
+    .then((r) => r.status === 503)
+    .catch(() => false)
+  return hosted
 }
 export function canvas(w, h) {
   const el = document.createElement('canvas')
@@ -98,7 +113,7 @@ export async function infer(img, mode) {
     result.denseTiles = dense.denseTiles
     delete result.proposals
   }
-  if (mode === 6 || mode === 8) result.shapes = inspectShape(img, mode)
+  if (mode === 6) result.shapes = inspectShape(img, mode)
   return { ...result, total: Math.round(performance.now() - start) }
 }
 export function download(name, content, type = 'application/octet-stream') {

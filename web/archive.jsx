@@ -16,8 +16,25 @@ import {
 } from 'lucide-react'
 import { Btn, Caption, FileBtn, Modal, Picture, Select, useLocal } from './ui'
 import { Plan, Empty } from './dashboard'
-import { describe, indexImage, appearance, gallery, matches, cameras, words } from './search.mjs'
-import { loadFile, infer, exportImages, photo, crop, render } from './media.mjs'
+import {
+  indexImage,
+  appearance,
+  appearanceThreshold,
+  gallery,
+  matches,
+  planMatches,
+  cameras,
+} from './search.mjs'
+import {
+  loadFile,
+  infer,
+  exportImages,
+  photo,
+  crop,
+  api,
+  hostedOnly,
+  localOnlyText,
+} from './media.mjs'
 import { lesson } from './lesson.mjs'
 import { pad, stamp } from './records.mjs'
 const cams = cameras.map((n, i) => [i + 1, pad(i + 1) + ' · ' + n])
@@ -125,7 +142,7 @@ function RouteMap({ results, highlight, choose, playing }) {
     </div>
   )
 }
-export default function Archive({ m, submit, tell, native }) {
+export default function Archive({ m, submit, tell, native, online, saig }) {
   const trace = m === 7
   const [rows, setRows] = useState([]),
     [sheet, setSheet] = useState([]),
@@ -141,7 +158,8 @@ export default function Archive({ m, submit, tell, native }) {
   const [ref, setRef] = useState(null),
     [focus, choose] = useState(''),
     [checked, check] = useState([]),
-    [limit, threshold] = useState(51)
+    [limit, threshold] = useState(appearanceThreshold),
+    [reading, understand] = useState(null)
   const [time, setTime] = useState(''),
     [step, setStep] = useState(1),
     [where, setWhere] = useState(1),
@@ -152,7 +170,7 @@ export default function Archive({ m, submit, tell, native }) {
   function switchLibrary(ai) {
     const text = ai && !trace ? '下午3点后穿红外套、背黑色双肩包的人' : ''
     useSheet(ai)
-    threshold(ai ? 65 : 51)
+    threshold(appearanceThreshold)
     setType(ai ? '人员外观' : '物品')
     setRef(ai && trace ? sheet[8] : null)
     draw(false)
@@ -164,20 +182,42 @@ export default function Archive({ m, submit, tell, native }) {
     filter(0)
     reset()
   }
+  // #09: the sentence (text only) goes to the local server, which asks the SAIG
+  // text model for a JSON plan and encodes its English prompts with local CLIP.
   useEffect(() => {
-    if (!showAI || sheet.length) return
+    if (trace || !term.trim()) {
+      understand(null)
+      return
+    }
+    let live = true
+    understand({ source: 'pending' })
+    hostedOnly()
+      .then((hosted) => (hosted ? { source: 'rule', reason: localOnlyText } : api('query', { q: term })))
+      .then((x) => live && understand(x))
+      .catch((e) => live && understand({ source: 'rule', reason: e.message }))
+    return () => {
+      live = false
+    }
+  }, [term, trace])
+  useEffect(() => {
+    if (!showAI || sheet.length || online) return
     let active = true
     setBusy('本机建立索引…')
-    lesson(
-      9,
-      (i, n) => {
-        if (active) setBusy('本机建索引 ' + i + ' / ' + n)
-      },
-      false,
-      () => active,
-    )
+    hostedOnly()
+      .then((hosted) =>
+        hosted
+          ? null
+          : lesson(
+              9,
+              (i, n) => {
+                if (active) setBusy('本机建索引 ' + i + ' / ' + n)
+              },
+              false,
+              () => active,
+            ),
+      )
       .then((a) => {
-        if (!active) return
+        if (!active || !a) return
         setSheet(a)
         if (trace) setRef(a[8])
       })
@@ -190,7 +230,7 @@ export default function Archive({ m, submit, tell, native }) {
     return () => {
       active = false
     }
-  }, [showAI])
+  }, [showAI, online])
   useEffect(() => {
     let live = true
     gallery('all')
@@ -198,6 +238,7 @@ export default function Archive({ m, submit, tell, native }) {
         if (live) {
           setRows(a)
           switchLibrary(!a.length)
+          if (native) reindex(a, () => live)
         }
       })
       .catch((e) => {
@@ -217,7 +258,9 @@ export default function Archive({ m, submit, tell, native }) {
         .map((r) => ({ ...r, score: appearance(ref, r, typeRef) }))
         .filter((r) => r.score >= limit / 100 && (typeRef === '物品' || r.keys.includes('person')))
         .sort((a, b) => a.time.localeCompare(b.time))
-    : matches(pool, term, cam, start, end)
+    : reading?.source === 'saig'
+      ? planMatches(pool, reading, term, cam, start, end)
+      : matches(pool, term, cam, start, end)
   const current = results.find((r) => r.id === focus) || results[0]
   const selected = results.filter((r) => checked.includes(r.id))
   useEffect(() => {
@@ -233,6 +276,25 @@ export default function Archive({ m, submit, tell, native }) {
     play(false)
     check([])
     choose('')
+  }
+  // Images indexed before CLIP embeddings existed get them added locally.
+  async function reindex(list, active) {
+    const old = list.filter((r) => !r.embedding)
+    if (!old.length) return
+    try {
+      for (const [i, r] of old.entries()) {
+        if (!active()) return
+        setBusy('补建外观嵌入 ' + (i + 1) + ' / ' + old.length)
+        const img = crop(await photo(r.pic))
+        const x = indexImage(img, await infer(img, 9), r.tags)
+        const data = await gallery('add', [{ ...r, ...x }])
+        if (active()) setRows(data)
+      }
+    } catch (e) {
+      tell(e.message)
+    } finally {
+      if (active()) setBusy('')
+    }
   }
   async function load(files) {
     if (files.length > 32) return tell('单次最多 32 张图片')
@@ -352,7 +414,7 @@ export default function Archive({ m, submit, tell, native }) {
           <span className="grow" />
           {!showAI && <Btn icon={Trash2} title="清空本机图库" disabled={!!busy} onClick={clear} />}
           <FileBtn multiple onFiles={load} disabled={!!busy || showAI === null || !native}>
-            {busy || '导入图库'}
+            {online ? localOnlyText : busy || '导入图库'}
           </FileBtn>
         </div>
         {!trace && (
@@ -372,8 +434,49 @@ export default function Archive({ m, submit, tell, native }) {
                 placeholder="描述颜色、物品或时间…"
                 onChange={(e) => type(e.target.value)}
               />
-              <Btn className="primary">搜索</Btn>
+              <Btn className="primary" disabled={online}>
+                搜索
+              </Btn>
             </form>
+            {term.trim() && (
+              <div className="parsed">
+                <span
+                  className={'parse-tag ' + (reading?.source === 'saig' ? 'model' : 'rule')}
+                  title={reading?.reason || ''}
+                >
+                  {reading?.source === 'pending'
+                    ? 'SAIG 解析中…'
+                    : reading?.source === 'saig'
+                      ? 'SAIG 解析 · ' + reading.model
+                      : '规则解析'}
+                </span>
+                {reading?.source === 'saig' && (
+                  <small>
+                    {[
+                      reading.plan.summary,
+                      reading.plan.time &&
+                        (reading.plan.time.before ? '早于 ' : '晚于 ') +
+                          pad(Math.floor(reading.plan.time.minute / 60)) +
+                          ':' +
+                          pad(reading.plan.time.minute % 60),
+                      reading.plan.places.join('、'),
+                      'CLIP 提示词：' + reading.plan.prompts.join(' / '),
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </small>
+                )}
+                {reading?.source === 'rule' && (
+                  <small>
+                    {saig === null
+                      ? '未配置 SAIG，按词表解析'
+                      : reading.reason
+                        ? 'SAIG 未用：' + reading.reason
+                        : '按词表解析'}
+                  </small>
+                )}
+              </div>
+            )}
             <div className="tools">
               <Clock size={15} />
               时段
@@ -405,6 +508,7 @@ export default function Archive({ m, submit, tell, native }) {
               {['黄色拉杆箱', '下午3点后穿红外套、背黑色双肩包的人'].map((s, i) => (
                 <Btn
                   key={s}
+                  disabled={online}
                   onClick={() => {
                     type(s)
                     search(s)
@@ -444,9 +548,11 @@ export default function Archive({ m, submit, tell, native }) {
               />
             )}
             <div className="tools">
-              <FileBtn onFiles={setFile}>{ref ? '换图' : '导入查询图片'}</FileBtn>
+              <FileBtn onFiles={setFile} disabled={online}>
+                {online ? localOnlyText : ref ? '换图' : '导入查询图片'}
+              </FileBtn>
               <Btn
-                disabled={!ref}
+                disabled={!ref || online}
                 onClick={() => {
                   if (drawing) useRegion()
                   else draw(true)
@@ -475,7 +581,10 @@ export default function Archive({ m, submit, tell, native }) {
                 onChange={(e) => threshold(+e.target.value)}
               />
             </label>
-            <small>{typeRef === '物品' ? '类别、比例、下部色块' : '衣着色块'} · 相似度不等于身份</small>
+            <small>
+              {typeRef === '物品' ? '物品裁剪' : '人体裁剪'} · CLIP 外观嵌入只存本机，不外传 ·
+              相似度不等于身份
+            </small>
           </div>
           <RouteMap
             results={results}
@@ -575,7 +684,9 @@ export default function Archive({ m, submit, tell, native }) {
         {!results.length && (
           <Empty
             text={
-              !pool.length
+              online
+                ? '线上演示版不含检索推理，' + localOnlyText
+                : !pool.length
                 ? '请先导入本地图库'
                 : trace && !ref
                   ? '请导入查询图片'
