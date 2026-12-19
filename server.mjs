@@ -135,6 +135,7 @@ async function analyze(raw, mode, tile = false) {
       people: [],
       objects: [...combined, ...extras],
       concepts: b.concepts,
+      ...(mode === '3' ? {regions:b.regions || []} : {}),
       proposals: portable
         ? {
             objects: b.objects.filter((x) => x.label === 'person'),

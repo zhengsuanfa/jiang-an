@@ -8,6 +8,7 @@ struct Box: Codable {
     let label: String
     let score: Float
     let rect: [Double]
+    var geometry: [String:Double]?
     init(_ name:String, _ confidence:Float, _ box:CGRect) {
         label = name; score = confidence
         rect = [box.minX,1-box.maxY,box.width,box.height].map { Double($0) }
@@ -23,6 +24,55 @@ struct Result: Codable {
     var elapsed = 0
     var denseTiles = 0
     var imageAspect = 1.0
+}
+// Only scalar measurements leave the native worker. Angles use pixel coordinates,
+// distances use torso length, and y points upward in Vision's coordinate system.
+func bodyGeometry(_ point:(Int)->CGPoint?, _ image:CGImage) -> [String:Double] {
+    var g=[String:Double]()
+    func joint(_ i:Int)->CGPoint? {
+        guard let p=point(i) else {return nil}
+        return CGPoint(x:p.x * CGFloat(image.width), y:p.y * CGFloat(image.height))
+    }
+    func mean(_ a:Int,_ b:Int)->CGPoint? {
+        let pts=[joint(a),joint(b)].compactMap{$0}
+        if pts.count<2 {return pts.first}
+        return CGPoint(x:(pts[0].x+pts[1].x)/2, y:(pts[0].y+pts[1].y)/2)
+    }
+    func dist(_ a:CGPoint,_ b:CGPoint)->Double {
+        return Double(hypot(a.x-b.x,a.y-b.y))
+    }
+    func angle(_ a:CGPoint,_ b:CGPoint,_ c:CGPoint)->Double? {
+        let d=dist(a,b)*dist(b,c)
+        guard d>2 else {return nil}
+        let v=Double((a.x-b.x)*(c.x-b.x)+(a.y-b.y)*(c.y-b.y))/d
+        return acos(min(1,max(-1,v))) * 180 / Double.pi
+    }
+    guard let shoulder=mean(2,3) ?? joint(0),let hip=mean(4,5) ?? joint(1) else{return g}
+    let length=dist(shoulder,hip)
+    guard length>5 else{return g}
+    g["tilt"]=atan2(abs(Double(shoulder.y-hip.y)),abs(Double(shoulder.x-hip.x))) * 180 / Double.pi
+    var kneeAngles=[Double](), hipAngles=[Double]()
+    for side in 0...1 {
+        if let h=joint(4+side),let k=joint(6+side) {
+            if let a=joint(8+side),let deg=angle(h,k,a){kneeAngles.append(deg)}
+            if let deg=angle(shoulder,h,k){hipAngles.append(deg)}
+        }
+    }
+    if !kneeAngles.isEmpty {g["knee"]=kneeAngles.reduce(0,+)/Double(kneeAngles.count)}
+    if !hipAngles.isEmpty {g["hip"]=hipAngles.reduce(0,+)/Double(hipAngles.count)}
+    if let knee=mean(6,7) {g["kneeDrop"]=Double(hip.y-knee.y)/length}
+    let hands=[joint(10),joint(11)].compactMap{$0}
+    let ankles=[joint(8),joint(9)].compactMap{$0}
+    if let feet=mean(8,9) {
+        g["footDrop"]=Double(hip.y-feet.y)/length
+        g["reach"]=dist(shoulder,feet)/length
+    }
+    if !hands.isEmpty {
+        g["handFoot"]=hands.flatMap{h in ankles.map{a in dist(h,a)/length}}.min()
+        g["handHigh"]=Double(hands.map{$0.y}.max()! - shoulder.y)/length
+    }
+    g["visible"]=Double((2...11).compactMap(joint).count)
+    return g
 }
 let allowed = Set("bicycle motorcycle motorbike car taxi vehicle truck bus van bicycle helmet scooter knife cutlery sword umbrella bread baguette fan luggage suitcase bag backpack box cardboard package mask bench street tree building bicycle_rider bicycle_helmet".split(separator:" ").map(String.init))
 let objectNames = Set("person bicycle motorcycle motorbike car truck bus knife umbrella suitcase backpack handbag".split(separator:" ").map(String.init))
@@ -58,7 +108,9 @@ func measure(_ raw:Data, mode:String="0") throws -> Result {
             let bounds=pts.reduce(CGRect.null){$0.union(CGRect(origin:$1,size:.zero))}
             var state="upright"
             if let top=point(0),let hip=point(1),abs(top.x-hip.x)*CGFloat(img.width)>1.6*abs(top.y-hip.y)*CGFloat(img.height),bounds.width*CGFloat(img.width)>bounds.height*CGFloat(img.height)*1.4 {state="horizontal"}
-            result.poses.append(Box(state,obs.confidence,bounds))
+            var body = Box(state,obs.confidence,bounds)
+            if mode == "3" {body.geometry=bodyGeometry(point,img)}
+            result.poses.append(body)
             let wrists=[10,11].compactMap {point($0)}
             let torso=[0,1,2,3,4,5].compactMap {point($0)}.reduce(CGRect.null){$0.union(CGRect(origin:$1,size:.zero))}
             if !torso.isNull && torso.height > 0.035 {

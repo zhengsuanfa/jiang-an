@@ -31,7 +31,10 @@ test('密集客流：已有三个行人时仍补检，重复框只保留一个�
   }
   assert.equal(rescue('1', primary, aux).length, 3)
   const dense = rescue('1', primary, { ...aux, denseTiles: 2 })
-  assert.deepEqual(dense.map((b) => b.rect[0]), [0.1, 0.2, 0.3, 0.4, 0.425])
+  assert.deepEqual(
+    dense.map((b) => b.rect[0]),
+    [0.1, 0.2, 0.3, 0.4, 0.425],
+  )
 })
 test('围栏几何和边界', () => {
   assert.equal(inside([0.53, 0.8], area), true)
@@ -170,17 +173,19 @@ test('突增过窗、活动结束不能沿用白名单内基数', () => {
   )
 })
 test('持续时长要求位置连续且无超限断档', () => {
-  const frames = [0, 5, 10].map((at) => ({
+  const frames = [0, 4, 8, 12].map((at) => ({
     at,
     boxes: [],
     poses: [{ label: 'horizontal', rect: [0.2, 0.2, 0.32, 0.14] }],
   }))
-  assert.equal(reportFrame(3, frames, normalConfig[3], 2).flag, true)
-  frames[2].at = 11
-  assert.equal(reportFrame(3, frames, normalConfig[3], 2).flag, false)
+  assert.equal(reportFrame(3, frames, normalConfig[3], 3).flag, true)
   frames[2].at = 10
-  frames[2].poses[0].rect[0] = 0.6
+  assert.equal(reportFrame(3, frames, normalConfig[3], 3).flag, false)
+  frames[1].at = 5
   assert.equal(reportFrame(3, frames, normalConfig[3], 2).flag, false)
+  assert.equal(reportFrame(3, frames, normalConfig[3], 3).flag, true)
+  frames[2].poses[0].rect[0] = 0.6
+  assert.equal(reportFrame(3, frames, normalConfig[3], 3).flag, false)
 })
 test('近距离不等于冲突，长条不等于刀具；短窗不外推', () => {
   const f = {
@@ -214,4 +219,69 @@ test('进入事件和区内静态车辆分开，交通分类不混淆', () => {
   const parked = reportFrame(2, frames.slice(1), cfg, 0)
   assert.match(parked.title, /非驶入/)
   assert.equal(parked.stats[0][1], 1)
+})
+
+// Geometry fixtures only; event and image metrics come from fall-benchmark.
+test('03: one image, repeated times and disjoint targets cannot give a duration', () => {
+  const down = (at, x = 0.08) => ({
+    at,
+    aspect: 1.5,
+    boxes: [{ rect: [x, 0.5, 0.36, 0.12] }],
+    concepts: { down: 0.31 },
+  })
+  const report = (frames) => reportFrame(3, frames, normalConfig[3], frames.length - 1)
+  assert.equal(report([down(0)]).flag, false)
+  assert.equal(report([down(0), down(4), down(8), down(8), down(12)]).flag, false)
+  assert.equal(report([down(0), down(4), down(8, 0.54), down(12, 0.54)]).flag, false)
+  assert.equal(report([down(0), down(4), down(8), down(12)]).flag, true)
+  assert.equal(reportFrame(3, [down(0), down(4), down(8), down(12)], { seconds: 12 }, 3).flag, false)
+})
+test('03: upright pose or recovery interrupts timing; no forced label on a semantic tie', () => {
+  const rect = [0.2, 0.4, 0.55, 0.2]
+  const frames = [0, 4, 8, 12].map((at) => ({
+    at,
+    aspect: 1.5,
+    boxes: [{ rect }],
+    concepts: { down: 0.3 },
+  }))
+  frames[2].poses = [{ rect, label: 'upright', geometry: { tilt: 84, footDrop: 1.5 } }]
+  assert.equal(reportFrame(3, frames, normalConfig[3], 3).flag, false)
+  const unknown = {
+    at: 0,
+    boxes: [{ rect: [0.3, 0.2, 0.2, 0.5] }],
+    concepts: { sit: 0.25, squat: 0.25 },
+  }
+  assert.equal(reportFrame(3, [unknown], normalConfig[3], 0).fall.focus.key, 'unknown')
+})
+test('03: select the sustained spatial match in multi-person scenes, not the first box', () => {
+  const a = [0.05, 0.3, 0.39, 0.14],
+    b = [0.5, 0.3, 0.46, 0.14]
+  const frames = [0, 4, 8, 12].map((at) => ({
+    at,
+    aspect: 1.5,
+    boxes: [{ rect: b }, { rect: a }],
+    regions: [
+      { rect: b, concepts: { sit: 0.35, down: 0.21 } },
+      { rect: a, concepts: { down: 0.32, sit: 0.21 } },
+    ],
+  }))
+  const r = reportFrame(3, frames, normalConfig[3], 3)
+  assert.equal(r.flag, true)
+  assert.deepEqual(r.fall.focus.rect, a)
+  assert.equal(r.fall.duration, 12)
+})
+test('03: width alone, a partial limb at the image boundary or absent scores are insufficient', () => {
+  const body = { rect: [0.15, 0, 0.7, 0.19], score: 0.43 }
+  const frames = [0, 4, 8, 12].map((at) => ({
+    at,
+    aspect: 1.5,
+    boxes: [body],
+    concepts: { down: 0.28 },
+  }))
+  assert.equal(reportFrame(3, frames, normalConfig[3], 3).flag, false)
+  for (const f of frames) {
+    f.boxes = [{ rect: [0.2, 0.2, 0.5, 0.2], score: 0.96 }]
+    f.concepts = {}
+  }
+  assert.equal(reportFrame(3, frames, normalConfig[3], 3).flag, false)
 })

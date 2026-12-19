@@ -63,6 +63,49 @@ const fullImage = [
   [1, 1],
   [0, 1],
 ]
+const fallScenes = [
+  ['fall-lane', '石巷 · 俯卧'],
+  ['fall-office', '广场 · 侧卧'],
+  ['fall-park', '公园 · 仰卧'],
+  ['fall-museum', '展厅 · 坐下'],
+  ['fall-station', '车站 · 下蹲'],
+  ['fall-camera', '街头 · 拍照'],
+  ['fall-shoes', '跑道 · 系鞋带'],
+  ['fall-short', '短时对照 · 10 秒'],
+]
+function FallCard({ result, frame, place, threshold }) {
+  const { focus, duration, people } = result.fall
+  const angle = (k) =>
+    Number.isFinite(focus?.geometry?.[k]) ? Math.round(focus.geometry[k]) + '°' : '—'
+  return (
+    <div className={'fall-card' + (result.flag ? ' warn' : '')}>
+      <div className="line">
+        <strong>{focus?.local ? '人体局部 + 全图' : '姿态分析'}</strong>
+        <span>{people} 个候选</span>
+      </div>
+      <div className="fall-metrics">
+        <div>
+          躯干仰角<b>{angle('tilt')}</b>
+        </div>
+        <div>
+          膝关节角<b>{angle('knee')}</b>
+        </div>
+        <div>
+          人体宽高比<b>{focus?.ratio?.toFixed(2) || '—'}</b>
+        </div>
+      </div>
+      {!frame.independent && (
+        <>
+          <progress aria-label="倒地持续时间" value={Math.min(duration, threshold)} max={threshold} />
+          <div className="line">
+            <span>{place}</span>
+            <time>{frame.time}</time>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
 function asTime(n) {
   return new Date(n * 1000).toISOString().slice(11, 19)
 }
@@ -295,6 +338,7 @@ export default function Analyze({ m, tell, submit, native, lastBatch }) {
     [idx, setIdx] = useState(0)
   const [mode, modeSet] = useState('demo'),
     [prog, progress] = useState(''),
+    [early, showEarly] = useState(null),
     [draw, pen] = useState(''),
     [points, point] = useState([]),
     [heat, setHeat] = useState(true),
@@ -371,7 +415,12 @@ export default function Analyze({ m, tell, submit, native, lastBatch }) {
       setFrames(data)
       setIdx(focusFrame(m, data, options))
       modeSet('lesson')
-      rename(places[m])
+      const scene = fallScenes.find(([k]) => k === key)
+      rename(
+        m === 3
+          ? (scene ? scene[1].split(' · ')[0] : key === 3 ? '滨江步道' : '街心广场') + '（合成点位）'
+          : places[m],
+      )
       setCaseKey(key)
     } catch (e) {
       if (ok()) tell(e.message)
@@ -586,7 +635,7 @@ export default function Analyze({ m, tell, submit, native, lastBatch }) {
     }
     setNextPlace(mode === 'local' ? place : '未标注点位')
     setStart('')
-    step(1)
+    step(m === 3 ? 4 : 1)
     selectPreset(mode === 'local' || ![1, 2, 5].includes(m) ? 'current' : 'default')
     markSynthetic(false)
     filesSet(files)
@@ -613,6 +662,7 @@ export default function Analyze({ m, tell, submit, native, lastBatch }) {
     const ok = () => !stop.current && job === runId.current
     const data = [],
       seen = new Set()
+    let firstCue = false
     // Commit the entire batch together. A canceled or invalid upload must never
     // leave a partial sequence that can be mistaken for a successful import.
     try {
@@ -649,6 +699,18 @@ export default function Analyze({ m, tell, submit, native, lastBatch }) {
           throw Error('超出允许时段')
         data.push(await analyzeImage(image, m, at))
         if (!ok()) return
+        if (m === 3 && !firstCue && i < files.length - 1) {
+          const report = reportFrame(m, data, options, i)
+          if (report.flag) {
+            firstCue = true
+            showEarly({
+              image: render(image, report.obs),
+              time: asTime(at),
+              place,
+              seconds: report.fall.duration,
+            })
+          }
+        }
       }
       const selected = previousIndex ?? (data.length === 1 ? 0 : focusFrame(m, data, options))
       const b = { m, input, place, conf: options, frames: data, idx: selected }
@@ -659,7 +721,10 @@ export default function Analyze({ m, tell, submit, native, lastBatch }) {
     } catch (e) {
       if (ok()) tell('导入失败，保留原图：' + e.message)
     } finally {
-      if (job === runId.current) progress('')
+      if (job === runId.current) {
+        progress('')
+        showEarly(null)
+      }
     }
   }
   async function retest(other = false) {
@@ -696,6 +761,7 @@ export default function Analyze({ m, tell, submit, native, lastBatch }) {
   function changeSource(key) {
     if (key === 'local') return restoreBatch(m === 8 ? batch : lastBatch.current)
     if (key === 'single' || key === 'alt') return retest(key === 'alt')
+    if (m === 3) return loadClass(key === '3' ? 3 : key, conf)
     loadClass(m, m === 8 ? conf : demoConfig(m))
   }
   function rerun() {
@@ -765,7 +831,8 @@ export default function Analyze({ m, tell, submit, native, lastBatch }) {
                     onChange={(e) => changeSource(e.target.value)}
                     options={[
                       ...(batch ? [['local', '本机导入 · ' + batch.frames.length + ' 张']] : []),
-                      [String(m), m === 6 ? '物品组图' : '连续分镜'],
+                      [String(m), m === 6 ? '物品组图' : m === 3 ? '滨江 · 连续分镜' : '连续分镜'],
+                      ...(m === 3 ? fallScenes : []),
                       ...(String(caseKey).startsWith('control')
                         ? [[String(caseKey), '正常对照组']]
                         : []),
@@ -849,6 +916,15 @@ export default function Analyze({ m, tell, submit, native, lastBatch }) {
             />
             {prog && (
               <div className="loading" role="status">
+                {early && (
+                  <div className="fall-early" role="alert">
+                    <Picture fit="contain" src={early.image} />
+                    <strong>疑似持续倒地 · {early.seconds} 秒</strong>
+                    <span>
+                      {early.place} · {early.time} · 请人工复核
+                    </span>
+                  </div>
+                )}
                 <Loader />
                 {prog}
                 <Btn
@@ -1031,6 +1107,9 @@ export default function Analyze({ m, tell, submit, native, lastBatch }) {
                 <strong key={String(v)}>{v}</strong>
               </div>
             ))}
+            {m === 3 && result.fall && (
+              <FallCard result={result} frame={f} place={place} threshold={conf.seconds} />
+            )}
             {m === 6 && result.flag && (
               <button className="loupe" onClick={magnify}>
                 <Picture fit="contain" src={crop(f.image, result.obs.boxes[0].rect, 400)} />
@@ -1129,6 +1208,20 @@ export default function Analyze({ m, tell, submit, native, lastBatch }) {
             </label>
             {pending.length > 1 && (
               <Num name="采集间隔 (秒)" min={1} max={3600} value={interval} set={step} />
+            )}
+            {m === 3 && (
+              <p>
+                {pending.length === 1
+                  ? '单图只能判断姿态，不能确认持续倒地。'
+                  : interval > 5
+                    ? '实际间隔超过 5 秒，将逐张判断姿态，不跨断档累计。'
+                    : '请填写真实间隔。超过 ' +
+                      conf.seconds +
+                      ' 秒才提示，本批跨度 ' +
+                      (pending.length - 1) * interval +
+                      ' 秒。'}
+                请填写可复核的点位；合成图请勾选来源。
+              </p>
             )}
             {[1, 2, 5].includes(m) && (
               <label>

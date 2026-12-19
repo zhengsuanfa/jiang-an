@@ -10,7 +10,15 @@ export const scenes = {
   'control-8': ['controls', ids(12), 0],
   1: ['plaza', ids(0), 60],
   2: ['plaza', ids(4), 1],
-  3: ['plaza', ids(8), 5],
+  3: ['fall-a', ids(0), 4],
+  'fall-museum': ['fall-a', ids(4), 4],
+  'fall-lane': ['fall-a', ids(8), 4],
+  'fall-station': ['fall-a', ids(12), 4],
+  'fall-camera': ['fall-b', ids(0), 4],
+  'fall-office': ['fall-b', ids(4), 4],
+  'fall-park': ['fall-b', ids(8), 4],
+  'fall-shoes': ['fall-b', ids(12), 4],
+  'fall-short': ['plaza', ids(8), 5],
   4: ['drill', ids(0, 12), 1],
   5: ['plaza', ids(0), 60],
   6: ['drill', ids(12), 0],
@@ -53,7 +61,12 @@ export async function analyzeLesson(
   start = 15 * 3600,
 ) {
   const [source, order, seconds] = scenes[key],
-    m = key === 'parcel' ? 8 : Number(String(key).replace('control-', '')),
+    m =
+      key === 'parcel'
+        ? 8
+        : String(key).startsWith('fall-')
+          ? 3
+          : Number(String(key).replace('control-', '')),
     frames = []
   for (const [i, n] of order.entries()) {
     if (!canContinue()) throw Error('当前任务已停止')
@@ -124,6 +137,10 @@ export function demoConfig(m) {
 }
 export function focusFrame(m, frames, cfg) {
   if (frames[0]?.independent) return 0
+  if (m === 3) {
+    const first = frames.findIndex((_, i) => reportFrame(m, frames, cfg, i).flag)
+    return first < 0 ? frames.length - 1 : first
+  }
   if (m === 1 || m === 5 || m === 8) return frames.length - 1
   const flags = frames.map((_, i) => reportFrame(m, frames, cfg, i))
   if (m === 4) {
@@ -180,7 +197,7 @@ export async function prepareBoard(progress, active) {
       lesson: token,
       m,
       slot: m,
-      place: places[m],
+      place: m === 3 ? '滨江步道（合成点位）' : places[m],
       capture: f.independent ? null : f.time,
       info: result.title + ' · ' + result.detail,
       series: result.values,

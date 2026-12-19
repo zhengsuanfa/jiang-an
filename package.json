@@ -15,6 +15,9 @@
     "test:replay": "node tests/replay.mjs",
     "test:ui": "node tests/browser.mjs",
     "test:unified": "node tests/unified.mjs",
+    "test:fall": "node tests/fall-ui.mjs",
+    "test:fall:events": "node tests/fall-benchmark.mjs",
+    "test:fall:clock": "node tests/fall-clock.mjs",
     "test:tour": "node tests/tour.mjs",
     "classroom": "npm start"
   },

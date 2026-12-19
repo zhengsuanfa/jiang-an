@@ -81,6 +81,53 @@ void detect(Ort::Session& s,CGImageRef im,NSMutableArray* boxes){
   if(l<r&&t<d)[boxes addObject:@{@"label":@(labels[k]),@"score":@(p),@"rect":@[@(l),@(t),@(r-l),@(d-t)]}];
  }
 }
+NSDictionary* similarities(Ort::Session& clip, CGImageRef im, const map<string,vector<float>>& texts) {
+ auto vision=predict(clip,im,true);
+ auto v=unit(vision[0]);
+ NSMutableDictionary *scores=[NSMutableDictionary dictionary];
+ for(auto& [key,text]:texts){
+   float sim=0;
+   for(int j=0;j<512;++j)sim+=text[j]*v[j];
+   scores[@(key.c_str())]=@(sim);
+ }
+ return scores;
+}
+// Run only CLIP on a padded person crop. Never send out the crop, original
+// embeddings or a persistent appearance ID. Bound compute on crowded scenes.
+NSArray* personContexts(Ort::Session& clip, CGImageRef im, const map<string,vector<float>>& texts, NSArray* boxes) {
+ NSMutableArray* regions=[NSMutableArray array];
+ vector<CGRect> used;
+ auto rank=[](NSDictionary* obj) {
+   NSArray* b=obj[@"rect"];
+   return [obj[@"score"] doubleValue]*[b[2] doubleValue]*[b[3] doubleValue];
+ };
+ NSArray* sorted=[boxes sortedArrayUsingComparator:^NSComparisonResult(NSDictionary* a, NSDictionary* b) {
+    return rank(a)>rank(b)?NSOrderedAscending:rank(a)<rank(b)?NSOrderedDescending:NSOrderedSame;
+ }];
+ double W=CGImageGetWidth(im), H=CGImageGetHeight(im);
+ for(NSDictionary* obj in sorted) {
+   if(![obj[@"label"] isEqual:@"person"] || [obj[@"score"] doubleValue]<.35)continue;
+   NSArray* b=obj[@"rect"];
+   CGRect r=CGRectMake(W*[b[0] doubleValue],H*[b[1] doubleValue],W*[b[2] doubleValue],H*[b[3] doubleValue]);
+   if(max(r.size.width,r.size.height)<36 || r.size.width*r.size.height < W*H*.002)continue;
+   bool repeat=false;
+   for(auto q:used){
+     CGRect u=CGRectIntersection(r,q);
+     if(!CGRectIsNull(u) && u.size.width*u.size.height > .72*r.size.width*r.size.height){repeat=true;break;}
+   }
+   if(repeat)continue;
+   CGRect padded=CGRectIntersection(CGRectMake(0,0,W,H),CGRectInset(r,-.12*r.size.width,-.12*r.size.height));
+   CGImageRef piece=CGImageCreateWithImageInRect(im,padded);
+   if(!piece)continue;
+   NSDictionary* concepts=nil;
+   try {concepts=similarities(clip,piece,texts);} catch(...) { CGImageRelease(piece);throw; }
+   CGImageRelease(piece);
+   [regions addObject:@{@"rect":b,@"concepts":concepts}];
+   used.push_back(r);
+   if(used.size()>=6)break;
+ }
+ return regions;
+}
 int main(){
  @autoreleasepool{
  try{
@@ -94,7 +141,7 @@ int main(){
     auto src=data?CGImageSourceCreateWithData((__bridge CFDataRef)data,nil):nullptr;
     if(src){im=CGImageSourceCreateImageAtIndex(src,0,nil);CFRelease(src);}
     if(!im)throw runtime_error("bad input");
-    NSMutableArray *boxes=[NSMutableArray array];NSMutableDictionary *scores=[NSMutableDictionary dictionary];
+    NSMutableArray *boxes=[NSMutableArray array];NSDictionary *scores=@{};
     detect(rt,im,boxes);
     NSMutableArray *other=[NSMutableArray array];
     if(string("026").find(line[0])!=string::npos){
@@ -103,12 +150,10 @@ int main(){
       mirror=false;
     }
     if(string("0346789").find(line[0])!=string::npos){
-     auto vision=predict(clip,im,true);auto v=unit(vision[0]);
-     for(auto& [key,text]:texts){
-      float sim=0;for(int j=0;j<512;++j)sim+=text[j]*v[j]; scores[@(key.c_str())]=@(sim);
-     }
+     scores=similarities(clip,im,texts);
     }
-    auto json=[NSJSONSerialization dataWithJSONObject:@{@"objects":boxes,@"other":other,@"concepts":scores} options:0 error:nil];
+    NSArray *regions=line[0]=='3'?personContexts(clip,im,texts,boxes):@[];
+    auto json=[NSJSONSerialization dataWithJSONObject:@{@"objects":boxes,@"other":other,@"concepts":scores,@"regions":regions} options:0 error:nil];
     cout.write((char*)json.bytes,json.length);cout<<endl;
    } catch(const exception& e){cerr<<e.what()<<endl;cout<<"{\"error\":true}"<<endl;}
    if(im)CGImageRelease(im);

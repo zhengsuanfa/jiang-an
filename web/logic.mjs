@@ -1,3 +1,4 @@
+import { fallEvidence, postures } from './fall.mjs'
 export const area = [
   [0.27, 0.51],
   [0.69, 0.56],
@@ -166,17 +167,8 @@ function margin(r, positive, negative) {
   const c = r.concepts || {}
   return (c[positive] || 0) - Math.max(0, ...negative.map((k) => c[k] || 0))
 }
-function prone(r) {
-  const poses = r.poses.filter((p) => p.label === 'horizontal')
-  if (margin(r, 'down', ['sit', 'bend', 'squat', 'photoPose', 'walk']) < -0.01) return []
-  if (poses.length) return poses
-  return r.boxes.filter(
-    ({ rect: [, , w, h] }) =>
-      w * r.aspect > 2.1 * h && margin(r, 'down', ['sit', 'bend', 'squat', 'photoPose', 'walk']) > 0.005,
-  )
-}
 export function isLying(r) {
-  return !!prone(r).length
+  return postures(r).some((p) => p.key === 'down')
 }
 // Spatial continuity around the current anchor, not an accumulated count or a persistent identity.
 function sustained(frames, get, limit) {
@@ -440,16 +432,39 @@ export function reportFrame(m, frames, cfg, idx) {
           : '按邻帧位移估算，路径附近 ' + nearby + ' 人；非物理测速。'
         : '单图不可测速。')
   } else if (m === 3) {
-    let dur = sustained(span, prone, 5)
-    flag = dur >= cfg.seconds
-    title = flag ? '疑似持续倒地' : isLying(r) ? '水平姿态待核时' : '未见明显水平姿态'
+    const evidence = fallEvidence(span, cfg.seconds)
+    const { duration: dur, focus, boxes } = evidence
+    flag = evidence.flag
+    const down = focus?.key === 'down'
+    title = flag
+      ? '疑似持续倒地'
+      : down
+        ? '水平姿态待核时'
+        : !focus
+          ? '未检出可用人体'
+          : focus.key === 'unknown'
+            ? '动作待人工核对'
+            : '未见明显水平姿态'
     stats = [
       ['持续时长', span.length > 1 ? dur + ' 秒' : '未知'],
-      ['触发阈值', cfg.seconds + ' 秒'],
-      ['语义对照 · 最接近', contrast(r, ['down', 'sit', 'bend', 'squat', 'photoPose', 'walk'])],
+      ['触发阈值', '超过 ' + cfg.seconds + ' 秒'],
+      ['重点姿态', focus?.name || '—'],
     ]
-    obs.boxes = prone(r)
-    hint = '水平躯干或宽幅框结合坐姿、蹲姿对照；同一位置持续，采集间隔不得超过 5 秒。请排除正常坐卧。'
+    obs.boxes = boxes
+    hint =
+      (focus?.reason || '请换用人体清晰、无遮挡的照片') +
+      '。' +
+      (flag
+        ? '仅提示疑似倒地，请人工核对是否为正常躺卧。'
+        : span.length === 1
+          ? '单图不能判断持续时间。'
+          : seconds > 5
+            ? '采样间隔超过 5 秒，计时中断。'
+            : down && dur === cfg.seconds
+              ? '刚好达到阈值，仍需下一张连续图片。'
+              : '按位置连续计时；站起或检测中断会重置。')
+    detail = stats.map(([a, b]) => a + ' ' + b).join(' · ')
+    return { obs, title, stats, hint, values, pred, flag, detail, block, fall: evidence }
   } else if (m === 4) {
     const hits = span.filter(conflict).length
     obs.boxes = r.boxes

@@ -24,6 +24,7 @@ import { prepareBoard } from './lesson.mjs'
 import { usePanelEdge } from './edge.mjs'
 import './style.css'
 import './finish.css'
+import './fall.css'
 const Replay = lazy(() => import('./replay'))
 const Analyze = lazy(() => import('./analyze')),
   Archive = lazy(() => import('./archive'))
@@ -548,6 +549,12 @@ function App() {
         <Modal title="提交人工复核" close={() => !modal.busy && open(null)}>
           <form className="form" onSubmit={submit}>
             <Picture src={modal.pic} fit="contain" />
+            {modal.module === 3 && (
+              <div className="line">
+                <span>{modal.demo ? '合成样本' : '本机导入'} · 人工复核</span>
+                <time>{modal.capture || '无采集时刻'}</time>
+              </div>
+            )}
             <strong>
               {names[modal.module]} · {modal.info}
             </strong>
@@ -557,7 +564,12 @@ function App() {
                 name="place"
                 required
                 maxLength={50}
-                defaultValue={modal.place || places[modal.module]}
+                defaultValue={
+                  modal.module === 3 && modal.place === '未标注点位'
+                    ? ''
+                    : modal.place || places[modal.module]
+                }
+                placeholder="请填写图片采集点位"
               />
             </label>
             <label>

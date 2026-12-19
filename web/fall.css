@@ -1,0 +1,69 @@
+.fall-card {
+  --cue: #56e4dc;
+  background: linear-gradient(110deg, #103147, #0e2337);
+  border: 1px solid #22516a;
+  border-radius: 9px;
+  padding: 11px 13px;
+  margin-top: 12px;
+  font-size: 0.83rem;
+  color: var(--mute);
+}
+.fall-card strong,
+.fall-card time {
+  color: var(--cue);
+}
+.fall-card time {
+  font-variant-numeric: tabular-nums;
+}
+.fall-card.warn {
+  --cue: #ffb567;
+  border-color: #70533d;
+}
+.fall-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  text-align: center;
+  margin-top: 12px;
+}
+.fall-metrics > div + div {
+  border-left: 1px solid #28475c;
+}
+.fall-metrics b {
+  display: block;
+  color: var(--ink);
+  font-size: 1.05rem;
+  margin-top: 4px;
+}
+.fall-card progress {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--cue);
+  display: block;
+  margin: 12px 0 9px;
+}
+.fall-card .line span {
+  overflow-wrap: anywhere;
+}
+.stage .loading:has(.fall-early) {
+  flex-wrap: wrap;
+  align-content: center;
+  font-size: 0.85rem;
+  gap: 6px;
+}
+.fall-early {
+  display: grid;
+  flex-basis: 100%;
+  justify-items: center;
+  gap: 4px;
+}
+.fall-early .picture {
+  height: clamp(65px, 15vh, 190px);
+  width: 65%;
+}
+.fall-early strong {
+  color: #ffba61;
+}
+.fall-early span {
+  max-width: 95%;
+  overflow-wrap: anywhere;
+}

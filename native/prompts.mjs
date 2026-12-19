@@ -34,6 +34,14 @@ const prompts = {
   down: 'someone lying collapsed on the ground',
   sit: 'a person seated on a bench',
   bend: 'a person squatting down to tie their shoes',
+  tie: 'someone bending forward with hands tying shoelaces near the feet',
+  seated: 'a person sitting upright on a seat',
+  crouch: 'a person squatting low with bent knees and feet on the ground',
+  camera: 'a photographer holding a camera up to their eye',
+  prone: 'a person lying flat on their back or side on the floor',
+  upright: 'a single pedestrian walking upright in mid stride',
+  exercise: 'someone exercising on a yoga mat',
+  reclining: 'a person resting on a couch or a bed',
   walk:'people standing or walking outdoors',
   squat:'a person crouching in a squat',
   photoPose:'a photographer crouching down to take a picture',
@@ -72,4 +80,4 @@ const prompts = {
 const indices = Object.fromEntries(
   Object.entries(prompts).map(([k, p]) => [k, tokens('a photo of ' + p + '.')]),
 )
-writeFileSync('.runtime/tokens.json', JSON.stringify(indices))
+writeFileSync(process.env.TOKENS_FILE || '.runtime/tokens.json', JSON.stringify(indices))
