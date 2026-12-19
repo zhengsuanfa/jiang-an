@@ -1,22 +1,34 @@
 <div align="center">
 
-# 江岸智巡
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/banner-dark.jpg">
+  <img src="docs/readme/banner-light.jpg" width="880" alt="江岸智巡 · 街区、景区巡查图片的本机研判与复核（底图与示例图为 AI 生成）">
+</picture>
 
-**街区、景区巡查图片的本机研判与复核**
+# 江岸智巡 · 街区、景区巡查图片的本机研判与复核
 
-SAIG 黑客松 · 赛题 #01–#10
+On-device analysis of patrol photos for city blocks and scenic areas. Every alert goes to a human reviewer.<br>
+图片只在本机推理，SAIG 大模型只处理文字，每条提示都交人工复核 · SAIG 黑客松赛题 #01–#10
 
-[![真实接入 SAIG](https://img.shields.io/badge/SAIG-%E7%9C%9F%E5%AE%9E%E6%8E%A5%E5%85%A5-2ea44f)](#真实接入-api-声明)
-![SAIG 文本模型](https://img.shields.io/badge/SAIG%20%E6%96%87%E6%9C%AC%E6%A8%A1%E5%9E%8B-qwen4--max-blue)
-![本机模型](https://img.shields.io/badge/%E6%9C%AC%E6%9C%BA%E6%A8%A1%E5%9E%8B-RT--DETR%20%C2%B7%20CLIP%20%C2%B7%20Apple%20Vision-blue)
-![npm test](https://img.shields.io/badge/npm%20test-27%20%E9%80%9A%E8%BF%87-brightgreen)
-![仓库不含密钥](https://img.shields.io/badge/%E4%BB%93%E5%BA%93-%E4%B8%8D%E5%90%AB%E5%AF%86%E9%92%A5-lightgrey)
+[![SAIG](https://img.shields.io/badge/SAIG-%E7%9C%9F%E5%AE%9E%E6%8E%A5%E5%85%A5-2ea44f?style=flat-square)](#真实接入-api-声明) ![SAIG 文本模型](https://img.shields.io/badge/SAIG%20%E6%96%87%E6%9C%AC%E6%A8%A1%E5%9E%8B-qwen4--max-1d4ed8?style=flat-square)
+![本机模型](https://img.shields.io/badge/%E6%9C%AC%E6%9C%BA%E6%A8%A1%E5%9E%8B-RT--DETR%20%C2%B7%20CLIP%20%C2%B7%20Apple%20Vision-0e7490?style=flat-square) [![测试](https://img.shields.io/badge/npm%20test-27%20%E9%A1%B9%E9%80%9A%E8%BF%87-brightgreen?style=flat-square)](#测试)
+[![线上演示](https://img.shields.io/badge/%E7%BA%BF%E4%B8%8A%E6%BC%94%E7%A4%BA-%E5%8F%AA%E8%AF%BB%E5%9B%9E%E6%94%BE-0f766e?style=flat-square)](https://jiangan-zhixun.netlify.app) ![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A5%2022.13-339933?style=flat-square&logo=nodedotjs&logoColor=white)
+![macOS](https://img.shields.io/badge/macOS-Apple%20%E8%8A%AF%E7%89%87-555555?style=flat-square&logo=apple&logoColor=white) ![仓库](https://img.shields.io/badge/%E4%BB%93%E5%BA%93-%E4%B8%8D%E5%90%AB%E5%AF%86%E9%92%A5-lightgrey?style=flat-square)
 
-[在线演示](https://jiangan-zhixun.netlify.app) · [演示视频](#赛题对应) · [评委页面](docs/验收/一页说明.md) · [快速开始](#快速开始)
+[在线演示](https://jiangan-zhixun.netlify.app) · [演示视频](#赛题对应) · [界面预览](#界面预览) · [快速开始](#快速开始) · [真实接入声明](#真实接入-api-声明) · [评委页面](docs/验收/一页说明.md)
 
 </div>
 
-<p align="center"><img src="docs/%E5%80%92%E5%BA%8F%E8%AE%B2%E8%A7%A3/10.jpg" width="860" alt="江岸智巡 #10 统一预警与人工复核看板"><br><sub>#10 综合看板：提示列表、示意街区点位、人工复核三栏联动。示例图为 AI 合成，截图于 2026-12-18。</sub></p>
+> [!IMPORTANT]
+> **评委 3 分钟路线**
+> 1. 打开[在线演示](https://jiangan-zhixun.netlify.app)，在首页点「实测报告」看已发布的自测数字，再点「动态回放」看 66 张 AI 合成样本的预计算推理结果。
+> 2. 往下看[界面预览](#界面预览)：每题一张卡，左边写这题做什么、AI 用在哪，右边是应用截图。想看操作过程，点[赛题对应](#赛题对应)里每题的演示视频。
+> 3. 在 Apple 芯片 Mac 上按[快速开始](#快速开始)运行 `npm start`，打开 http://127.0.0.1:4610/#09 ，输入「下午3点后穿红外套、背黑色双肩包的人」。页面标「SAIG 解析 · qwen4-max」，返回 5 张候选；再打开 `/#report`，日报叙述标「SAIG 撰写」或「模板」。
+
+> [!NOTE]
+> - 线上站是只读版：没有模型，也不调用 SAIG，只能看界面、实测报告和预计算回放；识别、检索、提交复核要在 Mac 本机运行。线上前端还是接入 SAIG 之前的构建（2026-12-19 核对）。
+> - 本机运行时，SAIG 只收 #09 的查询句和 #10 的统计数字，图片不出电脑。2026-12-19 联调时网关间歇返回 429 / 503，那几次自动退回「规则解析」，页面写明来源。
+> - 内置分镜、示例图和题图底图都是 AI 生成，时间、面积、点位是设定值。本页截图拍于 2026-12-18，早于接入 SAIG。
 
 ## 一眼看懂
 
@@ -33,6 +45,31 @@ SAIG 黑客松 · 赛题 #01–#10
 | 代码仓库 | https://github.com/zhengsuanfa/jiang-an |
 | 演示视频 | 见「赛题对应」，每题一支 |
 | 评委页面 | [一页说明](docs/验收/一页说明.md) · [逐题自测报告](docs/验收/逐项报告.md) |
+
+## 界面预览
+
+每题一张卡：左边写这道题做什么、AI 用在哪，右边是应用截图（#01、#10 另配手机窄屏）。截图都在 2026-12-18 拍摄，早于接入 SAIG 和改用 CLIP 外观嵌入：#09、#10 界面上还没有「SAIG 解析」「SAIG 撰写」标签，#07 界面仍是旧的「衣着色块」和 65% 阈值，卡片上用橙字标出。示例图均为 AI 合成。
+
+<p align="center"><img src="docs/readme/preview-01.jpg" width="880" alt="#01 大客流：画区计数，四级密度预警"></p>
+<p align="center"><img src="docs/readme/preview-02.jpg" width="880" alt="#02 车流穿行：三类目标分开计，禁行区即时提示"></p>
+<p align="center"><img src="docs/readme/preview-03.jpg" width="880" alt="#03 倒地识别：超过设定时长才提示疑似倒地"></p>
+<p align="center"><img src="docs/readme/preview-04.jpg" width="880" alt="#04 冲突复核：接触和动作语义同时成立才提示"></p>
+<p align="center"><img src="docs/readme/preview-05.jpg" width="880" alt="#05 异常聚集：人数突增、持续围聚两条规则"></p>
+<p align="center"><img src="docs/readme/preview-06.jpg" width="880" alt="#06 刀具复核：刀类框加图文对照，抑制长条物"></p>
+<p align="center"><img src="docs/readme/preview-07.jpg" width="880" alt="#07 轨迹溯源：外观相似的图跨点位找出，连成路线"></p>
+<p align="center"><img src="docs/readme/preview-08.jpg" width="880" alt="#08 遮面提示：默认关闭，只在允许时段手动开启"></p>
+<p align="center"><img src="docs/readme/preview-09.jpg" width="880" alt="#09 一句话查图：中文一句话，SAIG 拆成检索条件"></p>
+<p align="center"><img src="docs/readme/preview-10.jpg" width="880" alt="#10 统一看板：九题提示统一入库，交人工复核"></p>
+
+配图由 [docs/readme/make_art.py](docs/readme/make_art.py) 生成：底图是 [public/art/plan.png](public/art/plan.png)（ImageGen 生成），截图取自 `docs/倒序讲解/` 和 `docs/验收/运行截图/`，字体是马善政楷书和思源黑体（不随仓库分发，运行时用 `--fonts` 指定）。
+
+<details>
+<summary>原始截图：#01 热力、#06 长条物抑制、#09 查图、#10 日报</summary>
+<table>
+<tr><td width="50%"><img src="docs/%E5%80%92%E5%BA%8F%E8%AE%B2%E8%A7%A3/01.jpg" width="420" alt="#01 大客流热力和密度预警"><br><sub>#01 统计区、出入口线、热力图和 10 分钟外推</sub></td><td width="50%"><img src="docs/%E5%80%92%E5%BA%8F%E8%AE%B2%E8%A7%A3/%E5%AF%B9%E7%85%A7-06.jpg" width="420" alt="#06 长条物抑制"><br><sub>#06 自拍杆没有刀类框，判「多模型分歧 · 已抑制」</sub></td></tr>
+<tr><td width="50%"><img src="docs/%E5%80%92%E5%BA%8F%E8%AE%B2%E8%A7%A3/09.jpg" width="420" alt="#09 一句话查图"><br><sub>#09 一句话查图，5 张候选按点位和时间排列</sub></td><td width="50%"><img src="docs/%E5%80%92%E5%BA%8F%E8%AE%B2%E8%A7%A3/10-%E6%97%A5%E6%8A%A5.jpg" width="420" alt="#10 值班日报"><br><sub>#10 值班日报：状态统计和逐条处置记录</sub></td></tr>
+</table>
+</details>
 
 ## 真实接入 API 声明
 
@@ -71,19 +108,6 @@ SAIG 黑客松 · 赛题 #01–#10
 | #10 统一预警与人工复核看板 | 地图、列表、截图联动，确认 / 误报 / 已处置，值班日报（SAIG 撰写叙述，数字经核对） | `/#0`；日报 `/#report`；后台 `/admin.html` | [观看](https://bcn0wztihsfk.feishu.cn/file/JUfkbqNjSoZn1mxKCQKczsy0nYf) |
 
 ## 功能亮点
-
-<table>
-<tr>
-<td width="50%"><img src="docs/%E5%80%92%E5%BA%8F%E8%AE%B2%E8%A7%A3/01.jpg" width="420" alt="#01 大客流热力和密度预警"><br><sub>#01 统计区、出入口线、热力图和 10 分钟外推</sub></td>
-<td width="50%"><img src="docs/%E5%80%92%E5%BA%8F%E8%AE%B2%E8%A7%A3/%E5%AF%B9%E7%85%A7-06.jpg" width="420" alt="#06 长条物抑制"><br><sub>#06 自拍杆没有刀类框，判「多模型分歧 · 已抑制」</sub></td>
-</tr>
-<tr>
-<td width="50%"><img src="docs/%E5%80%92%E5%BA%8F%E8%AE%B2%E8%A7%A3/09.jpg" width="420" alt="#09 一句话查图"><br><sub>#09 一句话查图，5 张候选按点位和时间排列</sub></td>
-<td width="50%"><img src="docs/%E5%80%92%E5%BA%8F%E8%AE%B2%E8%A7%A3/10-%E6%97%A5%E6%8A%A5.jpg" width="420" alt="#10 值班日报"><br><sub>#10 值班日报：状态统计和逐条处置记录</sub></td>
-</tr>
-</table>
-
-<sub>截图都在 2026-12-18 拍摄，早于接入 SAIG，所以界面上还没有「SAIG 解析」「SAIG 撰写」标签；示例图均为 AI 合成。</sub>
 
 ### 👥 #01 大客流风险识别与预警
 
@@ -172,7 +196,7 @@ SAIG 黑客松 · 赛题 #01–#10
 
 ## 快速开始
 
-### 环境要求
+### ⅰ. 环境要求
 
 - Apple 芯片 Mac。已测环境：Apple Silicon、16 GB 内存、macOS 27.2、Node 22.23.2、Chrome。没有验证 Windows、Linux、Intel Mac。
 - Node.js 22.13 及以上（用到 Node 内置 SQLite，启动时的实验性提示不影响运行）。
@@ -180,11 +204,9 @@ SAIG 黑客松 · 赛题 #01–#10
 - Google Chrome，浏览器测试要用。
 - 磁盘另留约 2 GB，历史图片另算。首次安装依赖和下载模型需要联网，之后推理在本机运行。
 
-### 安装与启动
+### ⅱ. 安装与启动
 
-仓库不含模型权重、运行库、本地数据库、导入图片和打包好的提交文件。内置演示图片都是 AI 合成的。下载模型前先读 [一页说明](docs/验收/一页说明.md)，确认模型和素材的许可。
-
-在项目根目录依次运行：
+仓库不含模型权重、运行库、本地数据库、导入图片和打包好的提交文件。内置演示图片都是 AI 合成的。下载模型前先读 [一页说明](docs/验收/一页说明.md)，确认模型和素材的许可。在项目根目录依次运行：
 
 ```sh
 npm ci
@@ -214,12 +236,12 @@ npm start
 
 </details>
 
-### 配置
+### ⅲ. 配置模型密钥
 
-不配密钥也能运行：#09 退回规则解析，#10 退回模板。要用 SAIG，把 [.env.example](.env.example) 复制成 `.env` 填好（`.env` 不进 Git，密钥只在本机服务端读取，前端拿不到）。
+不配密钥也能运行：#09 退回规则解析，#10 退回模板。要用 SAIG，把 [.env.example](.env.example) 复制成 `.env` 填好（`.env` 不进 Git，密钥只在本机服务端读取，前端拿不到）。`SAIG_API_KEY`、`SAIG_BASE_URL`（只接受 https）、`SAIG_MODEL` 三项都填了才会调用 SAIG。
 
 <details>
-<summary>全部环境变量</summary>
+<summary>全部 21 个运行环境变量</summary>
 
 | 变量 | 用途 | 出处 |
 |---|---|---|
@@ -232,16 +254,15 @@ npm start
 | `WARMUP=0` | 启动时跳过模型预热 | `server.mjs` |
 | `BUILD_DIR` | 前端产物目录，默认 `dist` | `build.mjs`、`server.mjs` |
 | `WEB_ONLY=1` | 只打包网页，不编译原生推理进程 | `build.mjs` |
+| `CLASSROOM=1`、`KIT_REPORT`、`TOKENS_FILE` | 很少用：记录改存 `.runtime/classroom.sqlite`；构建时嵌入首页实测报告的文件；单独运行 `native/prompts.mjs` 时词表的输出路径（默认 `.runtime/tokens.json`） | `server.mjs`、`build.mjs`、`native/prompts.mjs` |
 
 录制评审视频（`scripts/video/`）另用 `DOUBAO_TTS_API`、`DOUBAO_TTS_API_KEY`、`DOUBAO_TTS_VOICE`、`DOUBAO_TTS_SPEED`，用于豆包语音合成配音，说明见 [scripts/video/README.md](scripts/video/README.md)。
 
 </details>
 
-密钥只放本地 `.env`；`.env` 和 `.env.*` 已写进 `.gitignore`，不进 Git；前端代码里没有密钥。`.env.example` 只有变量名，没有值。
+密钥只放本地 `.env`；`.env` 和 `.env.*` 已写进 `.gitignore`，不进 Git；前端代码里没有密钥。`.env.example` 只有变量名，没有值。区域、阈值和点位存在浏览器 localStorage；#07、#09 的本机图库和外观嵌入存在浏览器 IndexedDB。#03、#04、#06、#07、#08、#09 的判定常数集中在 [web/tuning.mjs](web/tuning.mjs)，逐项注明出处。
 
-区域、阈值和点位存在浏览器 localStorage；#07、#09 的本机图库和外观嵌入存在浏览器 IndexedDB。#03、#04、#06、#07、#08、#09 的判定常数集中在 [web/tuning.mjs](web/tuning.mjs)，逐项注明出处。
-
-### 停止与重置
+### ⅳ. 停止与重置
 
 - 在启动服务的终端按 Ctrl+C。服务只绑定 127.0.0.1，没有自启动项。
 - 改了代码：先停服务，再 `npm run build`、`npm start`。#03 这一版同时改了 Swift、Objective-C++、词表和前端，只重新打包网页不够。
@@ -262,11 +283,9 @@ npm start
 | `npm run test:fall:events -- test`（或 `fresh`） | #03 跨场景事件，需 `FALL_SET` 指向本机测试包 |
 | `npm run test:fall:clock -- test`（或 `fresh`） | #03 按真实时钟计时 |
 
-浏览器测试用本机 Chrome 和临时数据库，不改正式记录。
+浏览器测试用本机 Chrome 和临时数据库，不改正式记录。最近结果：
 
-最近结果：
-
-- `npm test`：2026-12-19 运行，27 项全部通过。
+- `npm test`：2026-12-19 运行，27 项全部通过（`tests/logic.test.mjs` 19 项、`tests/saig.test.mjs` 8 项）。
 - SAIG 真实联调（2026-12-19，`qwen4-max`）：7 个查询句和 1 次日报，结果见上文 #09、#10；网关间歇返回 429 / 503，期间自动退回规则解析。
 - 识别效果自测（2026-12-18，[逐题自测报告](docs/验收/逐项报告.md)）：**没有全部达标**。这是本机工程测试，不是导师验收。冻结后新增的独立 104 张 COCO 公开图上：
 
@@ -305,7 +324,7 @@ jiang-an/
 ├── eval/                   # COCO 公开样本评测、回放生成脚本
 ├── submission01/           # #01 独立离线版源码
 ├── scripts/video/          # 评审视频录制脚本
-└── docs/                   # 自测报告、复测记录、#03 说明、视频讲稿
+└── docs/                   # 自测报告、复测记录、#03 说明、视频讲稿；readme/ 是本页配图和生成脚本
 ```
 
 运行后生成的 `.runtime/`（模型运行库、原生进程、SQLite、评测缓存）和 `dist/` 都在 `.gitignore` 里。
@@ -370,6 +389,7 @@ https://jiangan-zhixun.netlify.app 是只读版：
   - 没有训练新权重。
 - 评测数据：[COCO 2017 验证集](https://cocodataset.org/dataset/termsofuse.htm) 的标注为 CC BY 4.0；照片只取官方元数据 license=4（[CC BY 2.0](https://creativecommons.org/licenses/by/2.0/)），排除 iscrowd。标注经 [merve/coco 镜像](https://huggingface.co/datasets/merve/coco/tree/main/annotations) 取得。三份样本清单去重后 268 张，不上传第三方，不随仓库重发原图。
 - 演示图片：`public/art/` 下的图由 ImageGen 生成，不含真实监控素材。
+- README 配图（`docs/readme/`）用马善政楷书和思源黑体排字，两者都是 SIL OFL 1.1，字体文件不进仓库。
 - 界面参考了用户指定项目的指挥中心布局，没有复制其业务源码。
 - 本仓库没有单独的 LICENSE 文件。
 
@@ -391,6 +411,25 @@ https://jiangan-zhixun.netlify.app 是只读版：
 - 当前页面会话只临时保留最近一批导入（#08 除外），刷新后清除。
 - 历史 v1 截图、旧 ZIP 和《模型与自测》含模拟结果，不作本版成绩。旧版演示记录已隔离，没有删除，也不进新版列表和日报。
 - 线上版不能实测，前端也还不是最新构建，见「线上演示版」。
+
+### 有意不做
+
+以下几项是刻意不做，不是遗漏：
+
+- **人脸识别和身份比对**：#07 只比 CLIP 外观嵌入，页面写明「相似度不等于身份」。
+- **把图片发给云端**：识别全部用本机模型；SAIG 只收 #09 查询句和 #10 统计数字。
+- **自动处置**：每条提示都要值班人员确认、标误报或处置。
+- **按服装风格、民族或宗教标记风险**：#08 默认关闭，只能在允许时段内手动开启，开启状态不保存。
+- **接视频流、监控画面**：只处理合规授权的静态图片。
+
+## 鸣谢
+
+- [马善政毛笔楷书 Ma Shan Zheng](https://github.com/googlefonts/mashanzheng)：本页题图和预览卡的标题用字，SIL Open Font License 1.1。
+- [思源黑体 Noto Sans SC](https://github.com/notofonts/noto-cjk)：本页题图和预览卡的正文用字，SIL Open Font License 1.1。
+- [RT-DETR](https://huggingface.co/PekingU/rtdetr_r18vd)、[CLIP ViT-B/32](https://huggingface.co/Xenova/clip-vit-base-patch32)、[ONNX Runtime](https://github.com/microsoft/onnxruntime) 和 macOS 的 Apple Vision：本机检测、图文对照和姿态。
+- [COCO 2017](https://cocodataset.org/) 公开图片和标注：识别效果自测。
+- SAIG 黑客松提供的大模型接口（qwen4-max）。
+- React、three.js、lucide-react、fflate、esbuild、Playwright 等开源项目，见「依赖与许可」。
 
 ## 附录
 
